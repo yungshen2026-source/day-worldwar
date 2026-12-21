@@ -606,6 +606,12 @@
           <span id="muteLabel">音效開</span>
         </button>
 
+        <!-- Background Music Toggle -->
+        <button id="bgmBtn" class="px-2.5 py-1 rounded-xl text-xs font-bold border border-indigo-500/50 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 transition flex items-center gap-1 whitespace-nowrap" title="開啟或關閉背景音樂">
+          <span id="bgmIcon">🎵</span>
+          <span id="bgmLabel">音樂開</span>
+        </button>
+
         <!-- Reset Save Button -->
         <button id="resetBtn" class="px-2.5 py-1 rounded-xl text-xs font-bold border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 transition whitespace-nowrap">
           重置存檔
@@ -1087,6 +1093,7 @@
       selectedId: '158',
       mode: 'attack', // 'attack' | 'rescue'
       muted: false,
+      bgmEnabled: true,
       filter: 'all',
       search: '',
       lbTab: 'empire',
@@ -1109,6 +1116,11 @@
     let lastAnthemTime = 0;
     let anthemPlayingTimer = null;
 
+    // Synthesized Background Music (BGM) loop state
+    let bgmTimer = null;
+    let bgmStep = 0;
+    let bgmDuckUntil = 0; // Temporarily duck/pause BGM during anthem
+
     function ensureAudio() {
       if (!audioCtx) {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -1118,6 +1130,75 @@
         audioCtx.resume().catch(() => {});
       }
       return audioCtx;
+    }
+
+    // Play a single soft tactical synth step for the BGM loop
+    function playBgmStep() {
+      if (state.muted || !state.bgmEnabled) return;
+      if (Date.now() < bgmDuckUntil) return; // Pause melody while anthem plays
+      const ctx = ensureAudio();
+      if (!ctx || ctx.state !== 'running') return;
+
+      const now = ctx.currentTime;
+      const step = bgmStep % 16;
+      bgmStep++;
+
+      // Warm bass progression (Am - F - C - G feel)
+      const bassNotes = [110, 110, 130.81, 110, 87.31, 87.31, 110, 87.31, 130.81, 130.81, 164.81, 130.81, 98, 98, 123.47, 146.83];
+      const bassOsc = ctx.createOscillator();
+      const bassGain = ctx.createGain();
+      bassOsc.type = 'triangle';
+      bassOsc.frequency.setValueAtTime(bassNotes[step], now);
+      bassGain.gain.setValueAtTime(0.001, now);
+      bassGain.gain.linearRampToValueAtTime(0.032, now + 0.02);
+      bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      bassOsc.connect(bassGain);
+      bassGain.connect(ctx.destination);
+      bassOsc.start(now);
+      bassOsc.stop(now + 0.26);
+
+      // Light strategic lead arpeggio
+      const leadPattern = [440, 0, 523.25, 0, 392, 440, 349.23, 0, 523.25, 0, 659.25, 0, 587.33, 523.25, 493.88, 0];
+      const freq = leadPattern[step];
+      if (freq > 0) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.018, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      }
+    }
+
+    function startBgmLoop() {
+      if (bgmTimer) return;
+      ensureAudio();
+      bgmTimer = setInterval(playBgmStep, 280);
+    }
+
+    function stopBgmLoop() {
+      if (bgmTimer) {
+        clearInterval(bgmTimer);
+        bgmTimer = null;
+      }
+    }
+
+    function updateBgmUI() {
+      const icon = document.getElementById('bgmIcon');
+      const label = document.getElementById('bgmLabel');
+      const btn = document.getElementById('bgmBtn');
+      if (!icon || !label || !btn) return;
+      const active = state.bgmEnabled && !state.muted;
+      icon.textContent = active ? '🎵' : '🎶';
+      label.textContent = active ? '音樂開' : '音樂關';
+      btn.className = active
+        ? 'px-2.5 py-1 rounded-xl text-xs font-bold border border-indigo-500/50 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 transition flex items-center gap-1 whitespace-nowrap'
+        : 'px-2.5 py-1 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-400 transition flex items-center gap-1 whitespace-nowrap';
     }
 
     function playClickSound(isRescue) {
@@ -1220,6 +1301,7 @@
       const nowMs = Date.now();
       if (nowMs - lastAnthemTime < 10500) return; // Prevent overlapping anthems
       lastAnthemTime = nowMs;
+      bgmDuckUntil = nowMs + 10600; // Pause BGM while anthem plays
 
       const ctx = ensureAudio();
       if (!ctx) return;
@@ -1646,6 +1728,7 @@
           selectedId: state.selectedId,
           mode: state.mode,
           muted: state.muted,
+          bgmEnabled: state.bgmEnabled,
           countries: state.countries,
           rescueStats: state.rescueStats,
           empireBest: state.empireBest
@@ -1664,6 +1747,7 @@
         if (data.selectedId) state.selectedId = data.selectedId;
         if (data.mode) state.mode = data.mode;
         if (typeof data.muted === 'boolean') state.muted = data.muted;
+        if (typeof data.bgmEnabled === 'boolean') state.bgmEnabled = data.bgmEnabled;
         if (data.countries) state.countries = data.countries;
         if (data.rescueStats) state.rescueStats = data.rescueStats;
         if (data.empireBest) state.empireBest = data.empireBest;
@@ -2314,6 +2398,7 @@
         updateModeButtonsUI();
         updateDecayModeUI();
         updateMuteUI();
+        updateBgmUI();
         updatePolygonStyles();
         updateSelectedCard();
         updateMapLabels();
@@ -2414,6 +2499,19 @@
       document.getElementById('muteBtn').addEventListener('click', () => {
         state.muted = !state.muted;
         updateMuteUI();
+        updateBgmUI();
+        if (!state.muted && state.bgmEnabled) startBgmLoop();
+        saveState();
+      });
+
+      document.getElementById('bgmBtn').addEventListener('click', () => {
+        state.bgmEnabled = !state.bgmEnabled;
+        if (state.bgmEnabled && !state.muted) {
+          startBgmLoop();
+        } else {
+          stopBgmLoop();
+        }
+        updateBgmUI();
         saveState();
       });
 
@@ -2523,10 +2621,17 @@
           document.getElementById('startModal').classList.add('hidden');
           selectCountry(chosenId, true);
           renderLeaderboards();
+          if (state.bgmEnabled && !state.muted) startBgmLoop();
           saveState();
         });
       }
     }
+
+    // Unlock audio and start BGM on first user interaction
+    document.addEventListener('pointerdown', () => {
+      ensureAudio();
+      if (state.bgmEnabled && !state.muted) startBgmLoop();
+    }, { once: true });
 
     window.addEventListener('load', () => {
       bindEvents();
