@@ -1,0 +1,2520 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球領地點擊大戰：帝國與救援</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <!-- Firebase Compat SDK for single-file HTML real-time multiplayer -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      background-color: #020617;
+      color: #f8fafc;
+    }
+
+    /* Leaflet dark customization */
+    #map {
+      background: #0b1220;
+      z-index: 1;
+    }
+    .leaflet-control-zoom a {
+      background-color: rgba(15, 23, 42, 0.9) !important;
+      color: #e2e8f0 !important;
+      border-color: rgba(51, 65, 85, 0.9) !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background-color: rgba(30, 41, 59, 0.95) !important;
+      color: #38bdf8 !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(2, 6, 23, 0.72) !important;
+      color: #94a3b8 !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #38bdf8 !important;
+    }
+
+    /* Country label markers */
+    .country-label-marker {
+      background: transparent;
+      border: none;
+      pointer-events: none;
+      white-space: nowrap;
+      text-align: center;
+      transform: translate(-50%, -50%);
+    }
+    .country-label-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: #f8fafc;
+      background: rgba(2, 6, 23, 0.68);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+      backdrop-filter: blur(2px);
+    }
+    .country-label-pill.owner-me {
+      border-color: rgba(56, 189, 248, 0.75);
+      background: rgba(12, 74, 110, 0.78);
+    }
+    .country-label-pill.owner-ai {
+      border-color: rgba(244, 63, 94, 0.7);
+      background: rgba(136, 19, 55, 0.72);
+    }
+    .country-label-pill.sos-badge {
+      border-color: rgba(251, 191, 36, 0.95);
+      background: rgba(180, 83, 9, 0.88);
+      animation: sosPulse 0.75s infinite alternate ease-in-out;
+    }
+
+    /* Waving large flag on occupied territories */
+    @keyframes flagWave {
+      0%   { transform: rotate(-4deg) skewY(-2deg) scaleX(1); }
+      25%  { transform: rotate(2deg) skewY(3deg) scaleX(0.95); }
+      50%  { transform: rotate(-2deg) skewY(-3deg) scaleX(1.03); }
+      75%  { transform: rotate(3deg) skewY(2deg) scaleX(0.96); }
+      100% { transform: rotate(-4deg) skewY(-2deg) scaleX(1); }
+    }
+    .flag-pin-wrap {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -88%);
+      pointer-events: none;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.85));
+    }
+    .flag-pole-row {
+      display: flex;
+      align-items: flex-start;
+      position: relative;
+    }
+    .flag-pole {
+      width: 4px;
+      height: 46px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, #fef08a 0%, #cbd5e1 18%, #64748b 100%);
+      border: 0.5px solid rgba(15, 23, 42, 0.8);
+      position: relative;
+    }
+    .flag-pole::before {
+      content: '';
+      position: absolute;
+      top: -5px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: #fde047;
+      box-shadow: 0 0 8px rgba(253, 224, 71, 0.9);
+    }
+    .flag-cloth {
+      margin-left: 1px;
+      margin-top: 2px;
+      padding: 2px;
+      border-radius: 3px 6px 6px 2px;
+      line-height: 0;
+      transform-origin: left center;
+      animation: flagWave 2.1s infinite ease-in-out;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1.5px solid rgba(56, 189, 248, 0.85);
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.45);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+    }
+    .flag-cloth img {
+      display: block;
+      width: 44px;
+      height: 30px;
+      object-fit: cover;
+      border-radius: 2px;
+    }
+    .flag-cloth.owner-ai {
+      border-color: rgba(244, 63, 94, 0.9);
+      box-shadow: 0 2px 10px rgba(244, 63, 94, 0.5);
+    }
+    .flag-cloth.sos-flag {
+      border-color: rgba(251, 191, 36, 1);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.95);
+      animation: flagWave 1.1s infinite ease-in-out, sosPulse 0.75s infinite alternate ease-in-out;
+    }
+    .flag-base {
+      width: 14px;
+      height: 5px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.65);
+      margin-top: -1px;
+    }
+
+    @keyframes sosPulse {
+      from { transform: scale(1); box-shadow: 0 0 6px rgba(251, 191, 36, 0.6); }
+      to { transform: scale(1.12); box-shadow: 0 0 16px rgba(239, 68, 68, 0.95); }
+    }
+
+    /* Scrollbar styling */
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.8); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 1); }
+
+    /* Screen shake */
+    @keyframes screenShakeSoft {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-4px, 3px); }
+      40% { transform: translate(4px, -3px); }
+      60% { transform: translate(-3px, -2px); }
+      80% { transform: translate(3px, 2px); }
+    }
+    @keyframes screenShakeHard {
+      0%, 100% { transform: translate(0, 0); }
+      12% { transform: translate(-9px, 6px); }
+      25% { transform: translate(9px, -6px); }
+      38% { transform: translate(-7px, -5px); }
+      52% { transform: translate(7px, 5px); }
+      68% { transform: translate(-5px, 3px); }
+      84% { transform: translate(4px, -3px); }
+    }
+    .shake-soft { animation: screenShakeSoft 0.35s ease-in-out; }
+    .shake-hard { animation: screenShakeHard 0.55s ease-in-out; }
+
+    /* Dedicated FX overlay */
+    #fx-layer {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 99999;
+      overflow: hidden;
+    }
+
+    /* Floating combat numbers */
+    @keyframes floatUpFade {
+      0% { transform: translate(-50%, -50%) scale(0.85); opacity: 1; }
+      20% { transform: translate(-50%, -85%) scale(1.15); opacity: 1; }
+      100% { transform: translate(-50%, -175%) scale(0.95); opacity: 0; }
+    }
+    .fx-float-text {
+      position: fixed;
+      font-weight: 900;
+      font-size: 20px;
+      pointer-events: none;
+      z-index: 100005;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+      animation: floatUpFade 0.85s ease-out forwards;
+      white-space: nowrap;
+    }
+
+    /* Missile SVG wrapper */
+    .fx-missile-svg-wrap {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 110px;
+      height: 48px;
+      z-index: 100002;
+      pointer-events: none;
+      will-change: transform;
+      transform-origin: 55px 24px;
+      filter: drop-shadow(0 0 12px rgba(255, 140, 0, 0.95));
+    }
+    @keyframes flameFlicker {
+      0%, 100% { transform: scaleX(1) scaleY(1); opacity: 1; }
+      50% { transform: scaleX(1.3) scaleY(0.84); opacity: 0.82; }
+    }
+    .fx-missile-flame-anim {
+      transform-origin: 34px 24px;
+      animation: flameFlicker 0.08s infinite alternate ease-in-out;
+    }
+
+    /* Target lock reticle */
+    @keyframes targetReticlePulse {
+      0%, 100% { transform: translate(-50%, -50%) scale(0.88); opacity: 0.95; }
+      50% { transform: translate(-50%, -50%) scale(1.22); opacity: 0.55; }
+    }
+    .fx-target-reticle {
+      position: fixed;
+      width: 60px;
+      height: 60px;
+      border-radius: 9999px;
+      border: 3px solid rgba(239, 68, 68, 0.95);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.85), inset 0 0 12px rgba(239, 68, 68, 0.45);
+      pointer-events: none;
+      z-index: 100001;
+      animation: targetReticlePulse 0.42s infinite ease-in-out;
+    }
+    .fx-target-reticle::before,
+    .fx-target-reticle::after {
+      content: '';
+      position: absolute;
+      background: rgba(254, 202, 202, 0.95);
+    }
+    .fx-target-reticle::before {
+      width: 16px;
+      height: 2px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .fx-target-reticle::after {
+      width: 2px;
+      height: 16px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    /* Smoke, dust, sparks, shockwaves, fireballs */
+    @keyframes smokePuffFade {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.85; }
+      100% { transform: translate(-50%, -75%) scale(2.1); opacity: 0; }
+    }
+    .fx-smoke-puff {
+      position: fixed;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(254, 215, 170, 0.85) 0%, rgba(148, 163, 184, 0.65) 55%, rgba(30, 41, 59, 0) 100%);
+      pointer-events: none;
+      z-index: 100000;
+      animation: smokePuffFade 0.85s ease-out forwards;
+    }
+
+    @keyframes dustExpand {
+      0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.85; }
+      100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(2.2); opacity: 0; }
+    }
+    .fx-dust-cloud {
+      position: fixed;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(203, 213, 225, 0.8) 0%, rgba(71, 85, 105, 0.55) 60%, rgba(15, 23, 42, 0) 100%);
+      pointer-events: none;
+      z-index: 100001;
+      animation: dustExpand 1.2s ease-out forwards;
+    }
+
+    @keyframes sparkFly {
+      0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+      100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2); opacity: 0; }
+    }
+    .fx-spark {
+      position: fixed;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 100003;
+      animation: sparkFly 0.72s ease-out forwards;
+    }
+
+    @keyframes shockwaveRing {
+      0% { width: 18px; height: 18px; opacity: 1; border-width: 5px; }
+      100% { width: 220px; height: 220px; opacity: 0; border-width: 1px; }
+    }
+    .fx-shockwave {
+      position: fixed;
+      border-radius: 9999px;
+      border: 4px solid #fde047;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 100002;
+      animation: shockwaveRing 0.65s ease-out forwards;
+    }
+
+    @keyframes fireballBurst {
+      0% { transform: translate(-50%, -50%) scale(0.2); opacity: 1; }
+      45% { transform: translate(-50%, -50%) scale(1.25); opacity: 0.95; }
+      100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+    }
+    .fx-fireball {
+      position: fixed;
+      border-radius: 9999px;
+      background: radial-gradient(circle, #ffffff 0%, #fef08a 26%, #f97316 58%, #dc2626 82%, rgba(0, 0, 0, 0) 100%);
+      box-shadow: 0 0 42px rgba(249, 115, 22, 0.95);
+      pointer-events: none;
+      z-index: 100003;
+      animation: fireballBurst 0.7s ease-out forwards;
+    }
+
+    /* Tornado / Storm */
+    .fx-tornado-wrap {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 140px;
+      height: 160px;
+      transform-origin: 70px 100px;
+      pointer-events: none;
+      z-index: 100002;
+      will-change: transform, opacity;
+      filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.85));
+    }
+    @keyframes spinFast {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .fx-swirl-ring {
+      animation: spinFast 0.45s linear infinite;
+      transform-origin: 70px 80px;
+    }
+
+    /* Meteor shower */
+    .fx-meteor-wrap {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 160px;
+      height: 28px;
+      transform-origin: 146px 14px;
+      pointer-events: none;
+      z-index: 100003;
+      will-change: transform;
+      filter: drop-shadow(0 0 14px rgba(251, 146, 60, 0.95));
+    }
+    @keyframes whiteFlashFade {
+      0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+      100% { transform: translate(-50%, -50%) scale(1.8); opacity: 0; }
+    }
+    .fx-white-flash {
+      position: fixed;
+      width: 110px;
+      height: 110px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 255, 255, 1) 0%, rgba(254, 240, 138, 0.85) 38%, rgba(249, 115, 22, 0) 100%);
+      pointer-events: none;
+      z-index: 100004;
+      animation: whiteFlashFade 0.42s ease-out forwards;
+    }
+
+    /* Mode active button glow */
+    .mode-btn-active-attack {
+      background: linear-gradient(135deg, #dc2626, #f97316);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+      border-color: #fca5a5;
+    }
+    .mode-btn-active-rescue {
+      background: linear-gradient(135deg, #ec4899, #10b981);
+      box-shadow: 0 0 16px rgba(236, 72, 153, 0.55);
+      border-color: #fbcfe8;
+    }
+    .action-btn-attack {
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      box-shadow: 0 6px 0 #7f1d1d, 0 10px 24px rgba(239, 68, 68, 0.4);
+    }
+    .action-btn-attack:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 #7f1d1d, 0 4px 12px rgba(239, 68, 68, 0.4);
+    }
+    .action-btn-rescue {
+      background: linear-gradient(180deg, #ec4899 0%, #be185d 100%);
+      box-shadow: 0 6px 0 #831843, 0 10px 24px rgba(236, 72, 153, 0.4);
+    }
+    .action-btn-rescue:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 #831843, 0 4px 12px rgba(236, 72, 153, 0.4);
+    }
+
+    /* Fixed 100vh two-column layout */
+    #appShell {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #topBar {
+      height: 56px;
+      flex-shrink: 0;
+    }
+    #workspace {
+      height: calc(100vh - 56px);
+      display: flex;
+      flex-direction: row;
+      overflow: hidden;
+      min-height: 0;
+    }
+    #mapPane {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      position: relative;
+      background-color: #020617;
+      overflow: hidden;
+    }
+    #sidePane {
+      width: 370px;
+      flex-shrink: 0;
+      height: 100%;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 select-none">
+  <!-- Dedicated full-screen FX overlay -->
+  <div id="fx-layer"></div>
+
+  <!-- Loading overlay -->
+  <div id="loadingOverlay" class="fixed inset-0 z-[2000] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="max-w-md w-full bg-slate-900 border border-slate-700/80 rounded-2xl p-6 text-center shadow-2xl">
+      <div class="text-4xl mb-3">🌍</div>
+      <h2 class="text-xl font-extrabold text-white tracking-wide">正在載入全球真實國界圖資…</h2>
+      <p id="loadingSubtext" class="text-sm text-slate-400 mt-2">正在初始化 Leaflet 擬真地圖與 176 個國家邊界資料</p>
+      <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-4">
+        <div id="loadingBar" class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 w-1/3 transition-all duration-300"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start Game: Home Country Selection Modal -->
+  <div id="startModal" class="fixed inset-0 z-[2600] hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-sky-500/50 rounded-2xl p-6 shadow-2xl">
+      <div class="text-center mb-4">
+        <div class="text-4xl mb-2">🚩</div>
+        <h2 class="text-xl font-black text-white tracking-wide">選擇你代表的國家</h2>
+        <p class="text-xs text-slate-300 mt-1">佔領任何領土後，將插上你所屬國家的國旗並隨風飄揚！</p>
+      </div>
+
+      <!-- Quick popular country pills -->
+      <div id="startQuickPicks" class="flex flex-wrap justify-center gap-1.5 mb-3"></div>
+
+      <!-- Full dropdown selector -->
+      <label class="block text-[11px] font-bold text-slate-400 mb-1">或從全球國家清單選擇：</label>
+      <select id="startCountrySelect" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-sky-500 mb-4"></select>
+
+      <button id="startGameBtn" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-sm tracking-wide shadow-lg transition cursor-pointer">
+        出發！開始征服世界
+      </button>
+    </div>
+  </div>
+
+  <!-- Capture Banner Notification -->
+  <div id="captureBanner" class="fixed top-16 left-1/2 -translate-x-1/2 z-[1500] pointer-events-none opacity-0 transition-all duration-300 -translate-y-4">
+    <div class="bg-slate-900/95 border border-amber-400/80 rounded-2xl px-5 py-3 shadow-2xl flex items-center gap-3 backdrop-blur-md">
+      <span id="captureBannerFlag" class="text-3xl">🇹🇼</span>
+      <div>
+        <div id="captureBannerTitle" class="text-sm font-black text-amber-300">領土插旗成功！</div>
+        <div id="captureBannerSub" class="text-xs text-slate-200">正在播放佔領國國歌旋律…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal (no alert/confirm) -->
+  <div id="resetModal" class="fixed inset-0 z-[2500] hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl">
+      <h3 class="text-lg font-extrabold text-white mb-2">重置存檔確認</h3>
+      <p class="text-sm text-slate-300 mb-5">確定要清除所有佔領進度、排行榜戰績與自動存檔，重新開始戰局嗎？</p>
+      <div class="flex justify-end gap-2">
+        <button id="cancelResetBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold border border-slate-600 transition">取消</button>
+        <button id="confirmResetBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold shadow-lg transition">確定重置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="appShell">
+    <!-- Top Command Bar (fixed 56px) -->
+    <header id="topBar" class="bg-slate-900/95 border-b border-slate-700/80 px-3 flex items-center justify-between gap-2 z-[1200] shadow-lg overflow-x-auto">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-base shadow-md border border-sky-400/40">
+          🌐
+        </div>
+        <div>
+          <h1 class="text-sm font-black tracking-wide text-white leading-tight whitespace-nowrap">
+            全球領地點擊大戰：帝國與救援
+          </h1>
+          <div class="text-[10px] text-slate-400 flex items-center gap-2 whitespace-nowrap">
+            <span id="globalStatsText">載入中…</span>
+            <span class="text-slate-600">|</span>
+            <span id="onlineStatusText" class="text-amber-400">⏳ 連線中…</span>
+            <span class="text-slate-600">|</span>
+            <span id="anthemStatusText" class="text-sky-400">音效就緒</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Home Country Selector -->
+        <label class="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1 text-xs">
+          <span class="text-slate-400 font-semibold whitespace-nowrap">母國</span>
+          <select id="homeCountrySelect" class="bg-transparent text-white font-bold focus:outline-none cursor-pointer max-w-[125px]"></select>
+        </label>
+
+        <!-- 24h / 60s Mode Toggle -->
+        <button id="decayModeBtn" class="px-2.5 py-1 rounded-xl text-xs font-bold border transition flex items-center gap-1 bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30 whitespace-nowrap" title="切換封鎖衰減時間：正式 24 小時 / 測試 60 秒">
+          <span>⏱️</span>
+          <span id="decayModeLabel">正式 24 小時</span>
+        </button>
+
+        <!-- Audio Mute Toggle -->
+        <button id="muteBtn" class="px-2.5 py-1 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 transition flex items-center gap-1 whitespace-nowrap">
+          <span id="muteIcon">🔊</span>
+          <span id="muteLabel">音效開</span>
+        </button>
+
+        <!-- Reset Save Button -->
+        <button id="resetBtn" class="px-2.5 py-1 rounded-xl text-xs font-bold border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 transition whitespace-nowrap">
+          重置存檔
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace (always side-by-side row) -->
+    <main id="workspace">
+      <!-- Left: Realistic Esri Satellite World Map -->
+      <section id="mapPane">
+        <div id="map" class="w-full h-full"></div>
+
+        <!-- Compact Legend Overlay -->
+        <div class="absolute bottom-3 left-3 z-[800] bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 text-[11px] text-slate-200 shadow-xl flex flex-wrap items-center gap-3">
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-sm bg-slate-500/70 inline-block border border-slate-400"></i>中立自由</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></i>我方佔領</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></i>敵方佔領</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block animate-pulse"></i>瀕危 (&lt;25%)</span>
+        </div>
+      </section>
+
+      <!-- Right: Fixed-width Tactical Sidebar -->
+      <aside id="sidePane" class="bg-slate-900/95 border-l border-slate-700/80 custom-scroll p-3 space-y-3 z-[900]">
+        <!-- Selected Country Detail & Combat Card -->
+        <div class="bg-slate-800/75 border border-slate-700/90 rounded-2xl p-3 shadow-lg">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div id="selFlag" class="text-3xl leading-none shrink-0">🇹🇼</div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <h2 id="selName" class="text-base font-black text-white truncate">台灣</h2>
+                  <span id="selTierBadge" class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/25 text-indigo-200 border border-indigo-400/40">Lv.3 中型國</span>
+                </div>
+                <div id="selOwnerText" class="text-xs text-slate-300 mt-0.5">狀態：中立自由</div>
+              </div>
+            </div>
+            <div id="selLockBadge" class="shrink-0 hidden px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-500/20 border border-amber-400/50 text-amber-200">
+              🔒 23:59:59
+            </div>
+          </div>
+
+          <!-- HP Bar -->
+          <div class="mt-2.5">
+            <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+              <span id="selHpLabel" class="text-slate-300">領土防禦 / 控制血量</span>
+              <span id="selHpNumbers" class="text-white tabular-nums">2,200 / 2,200</span>
+            </div>
+            <div class="w-full h-3.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 relative">
+              <div id="selHpFill" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-100" style="width: 100%;"></div>
+            </div>
+          </div>
+
+          <!-- Mode Switcher -->
+          <div class="grid grid-cols-2 gap-2 mt-3">
+            <button id="modeAttackBtn" class="mode-btn-active-attack px-2.5 py-2 rounded-xl border border-slate-600 text-xs font-extrabold text-white transition flex items-center justify-center gap-1.5">
+              <span>⚔️</span><span>純粹攻擊 (-1)</span>
+            </button>
+            <button id="modeRescueBtn" class="bg-slate-900/80 hover:bg-slate-700/80 px-2.5 py-2 rounded-xl border border-slate-700 text-xs font-extrabold text-slate-200 transition flex items-center justify-center gap-1.5">
+              <span>❤️</span><span>愛心救援 (+1.5)</span>
+            </button>
+          </div>
+
+          <!-- Big Action Click Button -->
+          <button id="mainActionBtn" class="action-btn-attack w-full mt-2.5 py-3.5 rounded-2xl text-white font-black text-base tracking-wide transition flex items-center justify-center gap-2 cursor-pointer">
+            <span id="mainActionIcon">⚔️</span>
+            <span id="mainActionText">點擊攻擊此國家！</span>
+          </button>
+
+          <!-- Live CPS + Special Attack Charge Bar -->
+          <div class="mt-3 bg-slate-950/70 border border-slate-700/80 rounded-xl p-2.5">
+            <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+              <span id="specialStatusLabel" class="text-amber-300">⚡ 特殊攻擊蓄氣 (需 ≥5.5 CPS)</span>
+              <span id="cpsBadge" class="text-sky-300 tabular-nums">0.0 CPS (上限 8)</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+              <div id="chargeBarFill" class="h-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 transition-all duration-75" style="width: 0%;"></div>
+            </div>
+            <div class="flex items-center justify-between mt-1.5 gap-1">
+              <span id="chargeCountText" class="text-[10px] text-slate-400 tabular-nums">0 / 25 下</span>
+              <!-- 3 Preview Trigger Buttons -->
+              <div class="flex items-center gap-1">
+                <button id="previewMissileBtn" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 hover:bg-orange-600/80 border border-slate-600 text-slate-200 transition" title="預覽飛彈攻擊特效">🚀 飛彈</button>
+                <button id="previewStormBtn" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 hover:bg-sky-600/80 border border-slate-600 text-slate-200 transition" title="預覽暴風攻擊特效">🌪️ 暴風</button>
+                <button id="previewMeteorBtn" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 hover:bg-amber-600/80 border border-slate-600 text-slate-200 transition" title="預覽流星雨特效">🌠 流星雨</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unified Bottom Card: Country Search / Empire Board / Rescue Board Tabs -->
+        <div class="bg-slate-800/75 border border-slate-700/90 rounded-2xl p-3 shadow-lg">
+          <div class="grid grid-cols-3 gap-1 mb-2.5">
+            <button id="panelTabCountries" class="px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-sky-600/25 border border-sky-400/70 text-sky-200 transition">
+              🗺️ 國家清單
+            </button>
+            <button id="panelTabEmpire" class="px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-slate-900/80 border border-slate-700 text-slate-300 hover:bg-slate-700 transition">
+              👑 帝國榜
+            </button>
+            <button id="panelTabRescue" class="px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-slate-900/80 border border-slate-700 text-slate-300 hover:bg-slate-700 transition">
+              🕊️ 救援榜
+            </button>
+          </div>
+
+          <!-- Country Search & Filter View -->
+          <div id="countryPanelView">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <input id="searchInput" type="text" placeholder="搜尋國家（例：台灣、日本、美國）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+              <span id="filteredCountText" class="text-[10px] text-slate-400 tabular-nums shrink-0">174 國</span>
+            </div>
+            <div class="grid grid-cols-5 gap-1 mt-1.5">
+              <button data-filter="all" class="filter-tab bg-sky-600 text-white border-sky-400 px-1 py-1 rounded-lg text-[10px] font-bold border transition">全部</button>
+              <button data-filter="danger" class="filter-tab bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700 px-1 py-1 rounded-lg text-[10px] font-bold border transition">瀕危</button>
+              <button data-filter="mine" class="filter-tab bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700 px-1 py-1 rounded-lg text-[10px] font-bold border transition">我方</button>
+              <button data-filter="enemy" class="filter-tab bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700 px-1 py-1 rounded-lg text-[10px] font-bold border transition">敵方</button>
+              <button data-filter="neutral" class="filter-tab bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700 px-1 py-1 rounded-lg text-[10px] font-bold border transition">中立</button>
+            </div>
+            <div id="countryList" class="mt-2 max-h-60 overflow-y-auto custom-scroll space-y-1 pr-1"></div>
+          </div>
+
+          <!-- Leaderboard View -->
+          <div id="leaderboardPanelView" class="hidden">
+            <div id="leaderboardList" class="space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * Global Territory Clicker: Empire & Rescue (Firebase Multiplayer Edition)
+     * Single-file HTML with Leaflet + TopoJSON + Firebase Realtime Database
+     *************************************************************************/
+    const STORAGE_KEY = 'global_territory_clicker_save_v4_mp';
+
+    // Your Firebase project configuration (day-worldwar)
+    const firebaseConfig = {
+      apiKey: "AIzaSyC-43UhrB3y4cK853aEDt5U5Gb_xQpuYpc",
+      authDomain: "day-worldwar.firebaseapp.com",
+      databaseURL: "https://day-worldwar-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "day-worldwar",
+      storageBucket: "day-worldwar.firebasestorage.app",
+      messagingSenderId: "783364279105",
+      appId: "1:783364279105:web:0305db1dd94d271320afc0"
+    };
+
+    let fbDb = null;
+    let isFirebaseReady = false;
+    // Batched click buffers to save Firebase write quota
+    let pendingCountryUpdates = {}; // id -> { deltaDmg, deltaHeal, capturedBy, lockedUntil, lastTs }
+    let pendingRescueUpdates = {};  // countryId -> amount
+
+    function initFirebase() {
+      const statusEl = document.getElementById('onlineStatusText');
+      try {
+        if (typeof firebase === 'undefined') {
+          if (statusEl) { statusEl.textContent = '⚪ 單機離線'; statusEl.className = 'text-slate-400'; }
+          return false;
+        }
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        fbDb = firebase.database();
+
+        // Monitor real-time connection state
+        fbDb.ref('.info/connected').on('value', snap => {
+          isFirebaseReady = !!snap.val();
+          if (statusEl) {
+            if (isFirebaseReady) {
+              statusEl.textContent = '🟢 全球即時連線中';
+              statusEl.className = 'text-emerald-400 font-bold';
+            } else {
+              statusEl.textContent = '🟡 重新連線中…';
+              statusEl.className = 'text-amber-400';
+            }
+          }
+        });
+
+        // Listen to shared world countries state
+        fbDb.ref('world/countries').on('value', snap => {
+          const remote = snap.val();
+          if (!remote) return;
+          let changed = false;
+          Object.keys(remote).forEach(id => {
+            if (!state.countries[id]) return;
+            // Skip overwriting while local player has unflushed clicks for this country
+            if (pendingCountryUpdates[id]) return;
+            const rc = remote[id];
+            const lc = state.countries[id];
+            const prevOwner = lc.owner;
+            lc.owner = rc.owner || 'neutral';
+            lc.ownerName = rc.ownerName || '中立自由';
+            lc.ownerFlag = rc.ownerFlag || '🏳️';
+            lc.hp = typeof rc.hp === 'number' ? rc.hp : lc.maxHp;
+            lc.lockUntil = typeof rc.lockUntil === 'number' ? rc.lockUntil : 0;
+            lc.lastUpdateTime = typeof rc.lastUpdateTime === 'number' ? rc.lastUpdateTime : Date.now();
+            if (prevOwner !== lc.owner) changed = true;
+          });
+          updatePolygonStyles();
+          updateSelectedCard();
+          updateMapLabels();
+          updateGlobalStats();
+          if (changed) renderLeaderboards();
+        });
+
+        // Listen to shared global rescue leaderboard
+        fbDb.ref('world/rescueStats').on('value', snap => {
+          const remoteRescue = snap.val();
+          if (!remoteRescue) return;
+          state.rescueStats = remoteRescue;
+          renderLeaderboards();
+        });
+
+        return true;
+      } catch (err) {
+        console.error('Firebase init error:', err);
+        if (statusEl) { statusEl.textContent = '🔴 連線失敗'; statusEl.className = 'text-rose-400'; }
+        return false;
+      }
+    }
+
+    function queueCountrySync(id, data) {
+      if (!fbDb || !isFirebaseReady) return;
+      pendingCountryUpdates[id] = data;
+    }
+
+    function queueRescueSync(homeId, name, flag, deltaAmount) {
+      if (!fbDb || !isFirebaseReady) return;
+      if (!pendingRescueUpdates[homeId]) {
+        pendingRescueUpdates[homeId] = { name, flag, amount: 0 };
+      }
+      pendingRescueUpdates[homeId].amount += deltaAmount;
+    }
+
+    function flushPendingFirebaseUpdates() {
+      if (!fbDb || !isFirebaseReady) return;
+      const cIds = Object.keys(pendingCountryUpdates);
+      if (cIds.length > 0) {
+        const batch = {};
+        cIds.forEach(id => {
+          const c = pendingCountryUpdates[id];
+          batch[`world/countries/${id}`] = {
+            owner: c.owner,
+            ownerName: c.ownerName,
+            ownerFlag: c.ownerFlag,
+            hp: Math.round(c.hp * 10) / 10,
+            lockUntil: c.lockUntil || 0,
+            lastUpdateTime: c.lastUpdateTime || Date.now()
+          };
+        });
+        pendingCountryUpdates = {};
+        fbDb.ref().update(batch).catch(err => console.warn('Sync countries error:', err));
+      }
+
+      const rIds = Object.keys(pendingRescueUpdates);
+      if (rIds.length > 0) {
+        rIds.forEach(homeId => {
+          const item = pendingRescueUpdates[homeId];
+          const ref = fbDb.ref(`world/rescueStats/${homeId}`);
+          ref.transaction(curr => {
+            if (!curr) return { name: item.name, flag: item.flag, amount: item.amount };
+            return {
+              name: item.name,
+              flag: item.flag,
+              amount: (curr.amount || 0) + item.amount
+            };
+          }).catch(err => console.warn('Sync rescue error:', err));
+        });
+        pendingRescueUpdates = {};
+      }
+    }
+
+    // 5-tier population HP table
+    const TIER_CONFIG = {
+      1: { label: 'Lv.1 迷你國', hp: 400 },
+      2: { label: 'Lv.2 小型國', hp: 1000 },
+      3: { label: 'Lv.3 中型國', hp: 2200 },
+      4: { label: 'Lv.4 大型國', hp: 4500 },
+      5: { label: 'Lv.5 超級大國', hp: 8000 }
+    };
+
+    // ISO 3166-1 numeric code -> { zh, flag, tier }
+    const COUNTRY_META = {
+      '158': { zh: '台灣', flag: '🇹🇼', tier: 3 },
+      '156': { zh: '中國', flag: '🇨🇳', tier: 5 },
+      '356': { zh: '印度', flag: '🇮🇳', tier: 5 },
+      '840': { zh: '美國', flag: '🇺🇸', tier: 5 },
+      '360': { zh: '印尼', flag: '🇮🇩', tier: 5 },
+      '586': { zh: '巴基斯坦', flag: '🇵🇰', tier: 5 },
+      '076': { zh: '巴西', flag: '🇧🇷', tier: 5 },
+      '566': { zh: '奈及利亞', flag: '🇳🇬', tier: 5 },
+      '050': { zh: '孟加拉', flag: '🇧🇩', tier: 5 },
+      '643': { zh: '俄羅斯', flag: '🇷🇺', tier: 4 },
+      '484': { zh: '墨西哥', flag: '🇲🇽', tier: 4 },
+      '392': { zh: '日本', flag: '🇯🇵', tier: 4 },
+      '608': { zh: '菲律賓', flag: '🇵🇭', tier: 4 },
+      '231': { zh: '衣索比亞', flag: '🇪🇹', tier: 4 },
+      '818': { zh: '埃及', flag: '🇪🇬', tier: 4 },
+      '704': { zh: '越南', flag: '🇻🇳', tier: 4 },
+      '180': { zh: '剛果民主共和國', flag: '🇨🇩', tier: 4 },
+      '792': { zh: '土耳其', flag: '🇹🇷', tier: 4 },
+      '364': { zh: '伊朗', flag: '🇮🇷', tier: 4 },
+      '276': { zh: '德國', flag: '🇩🇪', tier: 4 },
+      '764': { zh: '泰國', flag: '🇹🇭', tier: 4 },
+      '826': { zh: '英國', flag: '🇬🇧', tier: 4 },
+      '250': { zh: '法國', flag: '🇫🇷', tier: 4 },
+      '380': { zh: '義大利', flag: '🇮🇹', tier: 4 },
+      '834': { zh: '坦尚尼亞', flag: '🇹🇿', tier: 4 },
+      '710': { zh: '南非', flag: '🇿🇦', tier: 4 },
+      '104': { zh: '緬甸', flag: '🇲🇲', tier: 4 },
+      '404': { zh: '肯亞', flag: '🇰🇪', tier: 4 },
+      '410': { zh: '韓國', flag: '🇰🇷', tier: 4 },
+      '170': { zh: '哥倫比亞', flag: '🇨🇴', tier: 4 },
+      '724': { zh: '西班牙', flag: '🇪🇸', tier: 4 },
+      '800': { zh: '烏干達', flag: '🇺🇬', tier: 4 },
+      '032': { zh: '阿根廷', flag: '🇦🇷', tier: 4 },
+      '012': { zh: '阿爾及利亞', flag: '🇩🇿', tier: 4 },
+      '729': { zh: '蘇丹', flag: '🇸🇩', tier: 4 },
+      '804': { zh: '烏克蘭', flag: '🇺🇦', tier: 4 },
+      '368': { zh: '伊拉克', flag: '🇮🇶', tier: 4 },
+      '004': { zh: '阿富汗', flag: '🇦🇫', tier: 4 },
+      '616': { zh: '波蘭', flag: '🇵🇱', tier: 4 },
+      '124': { zh: '加拿大', flag: '🇨🇦', tier: 4 },
+      '504': { zh: '摩洛哥', flag: '🇲🇦', tier: 4 },
+      '682': { zh: '沙烏地阿拉伯', flag: '🇸🇦', tier: 4 },
+      '860': { zh: '烏茲別克', flag: '🇺🇿', tier: 4 },
+      '604': { zh: '秘魯', flag: '🇵🇪', tier: 4 },
+      '024': { zh: '安哥拉', flag: '🇦🇴', tier: 4 },
+      '458': { zh: '馬來西亞', flag: '🇲🇾', tier: 4 },
+      '508': { zh: '莫三比克', flag: '🇲🇿', tier: 4 },
+      '288': { zh: '迦納', flag: '🇬🇭', tier: 4 },
+      '887': { zh: '葉門', flag: '🇾🇪', tier: 4 },
+      '524': { zh: '尼泊爾', flag: '🇳🇵', tier: 4 },
+      '862': { zh: '委內瑞拉', flag: '🇻🇪', tier: 3 },
+      '450': { zh: '馬達加斯加', flag: '🇲🇬', tier: 3 },
+      '120': { zh: '喀麥隆', flag: '🇨🇲', tier: 3 },
+      '384': { zh: '象牙海岸', flag: '🇨🇮', tier: 3 },
+      '408': { zh: '北韓', flag: '🇰🇵', tier: 3 },
+      '036': { zh: '澳洲', flag: '🇦🇺', tier: 3 },
+      '562': { zh: '尼日', flag: '🇳🇪', tier: 3 },
+      '144': { zh: '斯里蘭卡', flag: '🇱🇰', tier: 3 },
+      '854': { zh: '布吉納法索', flag: '🇧🇫', tier: 3 },
+      '466': { zh: '馬利', flag: '🇲🇱', tier: 3 },
+      '642': { zh: '羅馬尼亞', flag: '🇷🇴', tier: 3 },
+      '454': { zh: '馬拉威', flag: '🇲🇼', tier: 3 },
+      '152': { zh: '智利', flag: '🇨🇱', tier: 3 },
+      '398': { zh: '哈薩克', flag: '🇰🇿', tier: 3 },
+      '894': { zh: '尚比亞', flag: '🇿🇲', tier: 3 },
+      '320': { zh: '瓜地馬拉', flag: '🇬🇹', tier: 3 },
+      '218': { zh: '厄瓜多', flag: '🇪🇨', tier: 3 },
+      '760': { zh: '敘利亞', flag: '🇸🇾', tier: 3 },
+      '528': { zh: '荷蘭', flag: '🇳🇱', tier: 3 },
+      '686': { zh: '塞內加爾', flag: '🇸🇳', tier: 3 },
+      '116': { zh: '柬埔寨', flag: '🇰🇭', tier: 3 },
+      '148': { zh: '查德', flag: '🇹🇩', tier: 3 },
+      '706': { zh: '索馬利亞', flag: '🇸🇴', tier: 3 },
+      '716': { zh: '辛巴威', flag: '🇿🇼', tier: 3 },
+      '324': { zh: '幾內亞', flag: '🇬🇳', tier: 3 },
+      '646': { zh: '盧安達', flag: '🇷🇼', tier: 3 },
+      '204': { zh: '貝南', flag: '🇧🇯', tier: 3 },
+      '108': { zh: '蒲隆地', flag: '🇧🇮', tier: 3 },
+      '788': { zh: '突尼西亞', flag: '🇹🇳', tier: 3 },
+      '068': { zh: '玻利維亞', flag: '🇧🇴', tier: 3 },
+      '056': { zh: '比利時', flag: '🇧🇪', tier: 3 },
+      '332': { zh: '海地', flag: '🇭🇹', tier: 3 },
+      '192': { zh: '古巴', flag: '🇨🇺', tier: 3 },
+      '728': { zh: '南蘇丹', flag: '🇸🇸', tier: 3 },
+      '214': { zh: '多明尼加', flag: '🇩🇴', tier: 3 },
+      '203': { zh: '捷克', flag: '🇨🇿', tier: 3 },
+      '300': { zh: '希臘', flag: '🇬🇷', tier: 3 },
+      '400': { zh: '約旦', flag: '🇯🇴', tier: 3 },
+      '620': { zh: '葡萄牙', flag: '🇵🇹', tier: 3 },
+      '031': { zh: '亞塞拜然', flag: '🇦🇿', tier: 3 },
+      '752': { zh: '瑞典', flag: '🇸🇪', tier: 3 },
+      '340': { zh: '宏都拉斯', flag: '🇭🇳', tier: 3 },
+      '784': { zh: '阿聯酋', flag: '🇦🇪', tier: 3 },
+      '348': { zh: '匈牙利', flag: '🇭🇺', tier: 3 },
+      '762': { zh: '塔吉克', flag: '🇹🇯', tier: 3 },
+      '112': { zh: '白俄羅斯', flag: '🇧🇾', tier: 3 },
+      '040': { zh: '奧地利', flag: '🇦🇹', tier: 3 },
+      '598': { zh: '巴布亞紐幾內亞', flag: '🇵🇬', tier: 3 },
+      '688': { zh: '塞爾維亞', flag: '🇷🇸', tier: 3 },
+      '376': { zh: '以色列', flag: '🇮🇱', tier: 3 },
+      '756': { zh: '瑞士', flag: '🇨🇭', tier: 3 },
+      '768': { zh: '多哥', flag: '🇹🇬', tier: 3 },
+      '694': { zh: '獅子山', flag: '🇸🇱', tier: 3 },
+      '418': { zh: '寮國', flag: '🇱🇦', tier: 3 },
+      '600': { zh: '巴拉圭', flag: '🇵🇾', tier: 3 },
+      '100': { zh: '保加利亞', flag: '🇧🇬', tier: 3 },
+      '434': { zh: '利比亞', flag: '🇱🇾', tier: 3 },
+      '422': { zh: '黎巴嫩', flag: '🇱🇧', tier: 3 },
+      '558': { zh: '尼加拉瓜', flag: '🇳🇮', tier: 3 },
+      '417': { zh: '吉爾吉斯', flag: '🇰🇬', tier: 3 },
+      '222': { zh: '薩爾瓦多', flag: '🇸🇻', tier: 3 },
+      '795': { zh: '土庫曼', flag: '🇹🇲', tier: 3 },
+      '208': { zh: '丹麥', flag: '🇩🇰', tier: 3 },
+      '246': { zh: '芬蘭', flag: '🇫🇮', tier: 3 },
+      '703': { zh: '斯洛伐克', flag: '🇸🇰', tier: 3 },
+      '578': { zh: '挪威', flag: '🇳🇴', tier: 3 },
+      '512': { zh: '阿曼', flag: '🇴🇲', tier: 3 },
+      '275': { zh: '巴勒斯坦', flag: '🇵🇸', tier: 3 },
+      '188': { zh: '哥斯大黎加', flag: '🇨🇷', tier: 3 },
+      '430': { zh: '賴比瑞亞', flag: '🇱🇷', tier: 3 },
+      '372': { zh: '愛爾蘭', flag: '🇮🇪', tier: 3 },
+      '140': { zh: '中非共和國', flag: '🇨🇫', tier: 3 },
+      '554': { zh: '紐西蘭', flag: '🇳🇿', tier: 3 },
+      '478': { zh: '茅利塔尼亞', flag: '🇲🇷', tier: 2 },
+      '591': { zh: '巴拿馬', flag: '🇵🇦', tier: 2 },
+      '414': { zh: '科威特', flag: '🇰🇼', tier: 2 },
+      '191': { zh: '克羅埃西亞', flag: '🇭🇷', tier: 2 },
+      '498': { zh: '摩爾多瓦', flag: '🇲🇩', tier: 2 },
+      '268': { zh: '喬治亞', flag: '🇬🇪', tier: 2 },
+      '232': { zh: '厄利垂亞', flag: '🇪🇷', tier: 2 },
+      '858': { zh: '烏拉圭', flag: '🇺🇾', tier: 2 },
+      '070': { zh: '波士尼亞', flag: '🇧🇦', tier: 2 },
+      '496': { zh: '蒙古', flag: '🇲🇳', tier: 2 },
+      '051': { zh: '亞美尼亞', flag: '🇦🇲', tier: 2 },
+      '388': { zh: '牙買加', flag: '🇯🇲', tier: 2 },
+      '634': { zh: '卡達', flag: '🇶🇦', tier: 2 },
+      '008': { zh: '阿爾巴尼亞', flag: '🇦🇱', tier: 2 },
+      '630': { zh: '波多黎各', flag: '🇵🇷', tier: 2 },
+      '440': { zh: '立陶宛', flag: '🇱🇹', tier: 2 },
+      '516': { zh: '納米比亞', flag: '🇳🇦', tier: 2 },
+      '270': { zh: '甘比亞', flag: '🇬🇲', tier: 2 },
+      '072': { zh: '波札那', flag: '🇧🇼', tier: 2 },
+      '266': { zh: '加彭', flag: '🇬🇦', tier: 2 },
+      '426': { zh: '賴索托', flag: '🇱🇸', tier: 2 },
+      '807': { zh: '北馬其頓', flag: '🇲🇰', tier: 2 },
+      '705': { zh: '斯洛維尼亞', flag: '🇸🇮', tier: 2 },
+      '624': { zh: '幾內亞比索', flag: '🇬🇼', tier: 2 },
+      '428': { zh: '拉脫維亞', flag: '🇱🇻', tier: 2 },
+      '226': { zh: '赤道幾內亞', flag: '🇬🇶', tier: 2 },
+      '780': { zh: '千里達', flag: '🇹🇹', tier: 2 },
+      '233': { zh: '愛沙尼亞', flag: '🇪🇪', tier: 2 },
+      '626': { zh: '東帝汶', flag: '🇹🇱', tier: 2 },
+      '196': { zh: '賽普勒斯', flag: '🇨🇾', tier: 2 },
+      '748': { zh: '史瓦帝尼', flag: '🇸🇿', tier: 2 },
+      '262': { zh: '吉布地', flag: '🇩🇯', tier: 2 },
+      '242': { zh: '斐濟', flag: '🇫🇯', tier: 2 },
+      '328': { zh: '蓋亞那', flag: '🇬🇾', tier: 2 },
+      '064': { zh: '不丹', flag: '🇧🇹', tier: 2 },
+      '090': { zh: '索羅門群島', flag: '🇸🇧', tier: 2 },
+      '499': { zh: '蒙特內哥羅', flag: '🇲🇪', tier: 2 },
+      '442': { zh: '盧森堡', flag: '🇱🇺', tier: 2 },
+      '740': { zh: '蘇利南', flag: '🇸🇷', tier: 2 },
+      '178': { zh: '剛果共和國', flag: '🇨🇬', tier: 3 },
+      '352': { zh: '冰島', flag: '🇮🇸', tier: 1 },
+      '084': { zh: '貝里斯', flag: '🇧🇿', tier: 1 },
+      '096': { zh: '汶萊', flag: '🇧🇳', tier: 1 },
+      '044': { zh: '巴哈馬', flag: '🇧🇸', tier: 1 },
+      '548': { zh: '萬那杜', flag: '🇻🇺', tier: 1 },
+      '540': { zh: '新喀里多尼亞', flag: '🇳🇨', tier: 1 },
+      '304': { zh: '格陵蘭', flag: 'GL', tier: 1 },
+      '238': { zh: '福克蘭群島', flag: '🇫🇰', tier: 1 },
+      '260': { zh: '法屬南部領地', flag: '🇹🇫', tier: 1 },
+      '732': { zh: '西撒哈拉', flag: '🇪🇭', tier: 1 },
+      '-99': { zh: '科索沃', flag: '🇽🇰', tier: 2 }
+    };
+    if (COUNTRY_META['304']) COUNTRY_META['304'].flag = '🇬🇱';
+
+    const AI_FACTIONS = [
+      { id: 'US', name: '美國聯盟', flag: '🇺🇸', color: '#f43f5e' },
+      { id: 'JP', name: '日本聯盟', flag: '🇯🇵', color: '#ec4899' },
+      { id: 'FR', name: '歐洲聯邦', flag: '🇪🇺', color: '#a855f7' },
+      { id: 'BR', name: '南美陣線', flag: '🇧🇷', color: '#f97316' }
+    ];
+
+    // Game runtime state
+    let map = null;
+    let geoJsonLayer = null;
+    let labelMarkers = {};
+    const COUNTRY_MAP = {}; // id -> { id, name, flag, tier, maxHp, center, layer }
+
+    let state = {
+      hasChosenHome: false,
+      homeCountryId: '158',
+      decayDurationSec: 86400, // 86400 = 24h, 60 = 60s test mode
+      selectedId: '158',
+      mode: 'attack', // 'attack' | 'rescue'
+      muted: false,
+      filter: 'all',
+      search: '',
+      lbTab: 'empire',
+      countries: {}, // id -> { owner, ownerName, ownerFlag, hp, maxHp, lockUntil, lastUpdateTime, progress }
+      rescueStats: { 'player': { name: '我方正義隊', flag: '🇹🇼', amount: 0 } },
+      empireBest: {}
+    };
+
+    // Click anti-cheat & special attack charge state
+    let clickTimestamps = [];
+    let chargeCount = 0;
+    const CHARGE_MAX = 25;
+    const CPS_CAP = 8;
+    const CPS_MIN_CHARGE = 5.5;
+    let specialCooldownUntil = 0;
+    const SPECIAL_COOLDOWN_MS = 6000;
+
+    // Web Audio API context & anthem cooldown
+    let audioCtx = null;
+    let lastAnthemTime = 0;
+    let anthemPlayingTimer = null;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playClickSound(isRescue) {
+      if (state.muted) return;
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isRescue ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(isRescue ? 660 : 210, now);
+      osc.frequency.exponentialRampToValueAtTime(isRescue ? 990 : 95, now + 0.06);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    }
+
+    function playMissileWhistleSound() {
+      if (state.muted) return;
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 1.05);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.075, now + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.12);
+    }
+
+    function playExplosionSound(heavy) {
+      if (state.muted) return;
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = heavy ? 0.85 : 0.45;
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(heavy ? 650 : 900, now);
+      filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(heavy ? 0.35 : 0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+    }
+
+    function playWindStormSound() {
+      if (state.muted) return;
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = 2.5;
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 3.2;
+      filter.frequency.setValueAtTime(240, now);
+      filter.frequency.exponentialRampToValueAtTime(780, now + 1.2);
+      filter.frequency.exponentialRampToValueAtTime(200, now + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.9);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+    }
+
+    // ~10-second synthesized anthem melody on capture
+    function playAnthemMelody(flag, countryName) {
+      if (state.muted) return;
+      const nowMs = Date.now();
+      if (nowMs - lastAnthemTime < 10500) return; // Prevent overlapping anthems
+      lastAnthemTime = nowMs;
+
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const statusEl = document.getElementById('anthemStatusText');
+      if (statusEl) statusEl.textContent = `🎵 播放 ${flag} ${countryName} 國歌中`;
+
+      const notes = [
+        [261.63, 0.5], [329.63, 0.5], [392.00, 0.75], [392.00, 0.25],
+        [440.00, 0.5], [392.00, 0.5], [329.63, 1.0],
+        [349.23, 0.5], [392.00, 0.5], [440.00, 0.75], [523.25, 0.25],
+        [493.88, 0.5], [440.00, 0.5], [392.00, 1.0],
+        [523.25, 0.5], [493.88, 0.5], [440.00, 0.5], [392.00, 0.5],
+        [329.63, 0.5], [349.23, 0.5], [392.00, 1.5]
+      ];
+      let t = ctx.currentTime + 0.05;
+      notes.forEach(([freq, dur]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.09, t + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur - 0.03);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur);
+        t += dur;
+      });
+
+      clearTimeout(anthemPlayingTimer);
+      anthemPlayingTimer = setTimeout(() => {
+        if (statusEl) statusEl.textContent = '音效就緒';
+      }, 10500);
+    }
+
+    function showCaptureBanner(flag, title, sub) {
+      const el = document.getElementById('captureBanner');
+      document.getElementById('captureBannerFlag').textContent = flag;
+      document.getElementById('captureBannerTitle').textContent = title;
+      document.getElementById('captureBannerSub').textContent = sub;
+      el.classList.remove('opacity-0', '-translate-y-4');
+      el.classList.add('opacity-100', 'translate-y-0');
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-4');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, 3800);
+    }
+
+    function triggerShake(hard) {
+      const mapEl = document.getElementById('map');
+      mapEl.classList.remove('shake-soft', 'shake-hard');
+      void mapEl.offsetWidth;
+      mapEl.classList.add(hard ? 'shake-hard' : 'shake-soft');
+      setTimeout(() => mapEl.classList.remove('shake-soft', 'shake-hard'), 600);
+    }
+
+    function spawnFloatText(x, y, text, color) {
+      const overlay = document.getElementById('fx-layer');
+      const div = document.createElement('div');
+      div.className = 'fx-float-text';
+      div.textContent = text;
+      div.style.left = `${x + (Math.random() - 0.5) * 32}px`;
+      div.style.top = `${y - 10}px`;
+      div.style.color = color;
+      overlay.appendChild(div);
+      setTimeout(() => div.remove(), 860);
+    }
+
+    function getScreenPointForCountry(countryId) {
+      const mapEl = map ? map.getContainer() : null;
+      const rect = mapEl ? mapEl.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      const fallback = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      const def = countryId ? COUNTRY_MAP[countryId] : null;
+      if (!map || !def || !def.center) return fallback;
+      try {
+        const pt = map.latLngToContainerPoint(def.center);
+        const x = rect.left + pt.x;
+        const y = rect.top + pt.y;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 24 || x > window.innerWidth - 24 || y < 24 || y > window.innerHeight - 24) {
+          return fallback;
+        }
+        return { x, y };
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    // Special Attack Visual Effects
+    function spawnSpecialEffect(type, x, y) {
+      const overlay = document.getElementById('fx-layer');
+      const targetX = Number.isFinite(x) ? x : window.innerWidth / 2;
+      const targetY = Number.isFinite(y) ? y : window.innerHeight / 2;
+
+      if (type === 'missile') {
+        const fromLeft = targetX >= 320;
+        const startX = fromLeft ? Math.max(40, targetX - 380) : Math.min(window.innerWidth - 40, targetX + 380);
+        const startY = Math.max(40, targetY - 290);
+        const dx = targetX - startX;
+        const dy = targetY - startY;
+        const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI);
+        const angleRad = angleDeg * (Math.PI / 180);
+        const duration = 1150;
+
+        playMissileWhistleSound();
+
+        const reticle = document.createElement('div');
+        reticle.className = 'fx-target-reticle';
+        reticle.style.left = `${targetX}px`;
+        reticle.style.top = `${targetY}px`;
+        overlay.appendChild(reticle);
+
+        const wrap = document.createElement('div');
+        wrap.className = 'fx-missile-svg-wrap';
+        wrap.innerHTML = `
+          <svg width="110" height="48" viewBox="0 0 110 48" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="msFlameGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+                <stop offset="0%" stop-color="#ef4444" stop-opacity="0"/>
+                <stop offset="42%" stop-color="#f97316" stop-opacity="0.95"/>
+                <stop offset="82%" stop-color="#fde047" stop-opacity="1"/>
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
+              </linearGradient>
+              <linearGradient id="msMetalBody" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="45%" stop-color="#e2e8f0"/>
+                <stop offset="85%" stop-color="#94a3b8"/>
+                <stop offset="100%" stop-color="#475569"/>
+              </linearGradient>
+            </defs>
+            <g class="fx-missile-flame-anim">
+              <polygon points="0,24 34,13 34,35" fill="url(#msFlameGrad)"/>
+              <polygon points="14,24 34,18 34,30" fill="#fef08a"/>
+            </g>
+            <polygon points="34,15 24,3 48,15" fill="#dc2626" stroke="#7f1d1d" stroke-width="1"/>
+            <polygon points="34,33 24,45 48,33" fill="#dc2626" stroke="#7f1d1d" stroke-width="1"/>
+            <rect x="34" y="15" width="48" height="18" rx="3" fill="url(#msMetalBody)" stroke="#334155" stroke-width="1.2"/>
+            <rect x="64" y="15" width="8" height="18" fill="#0f172a"/>
+            <rect x="67" y="15" width="2.5" height="18" fill="#38bdf8" opacity="0.9"/>
+            <path d="M82,15 Q100,16 108,24 Q100,32 82,33 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="1"/>
+            <line x1="38" y1="18.5" x2="78" y2="18.5" stroke="#ffffff" stroke-width="1.8" opacity="0.85"/>
+          </svg>
+        `;
+        overlay.appendChild(wrap);
+
+        const startTime = performance.now();
+        let lastSmoke = 0;
+
+        function animateMissile(now) {
+          const t = Math.min(1, (now - startTime) / duration);
+          const ease = t * (0.62 + 0.38 * t);
+          const curX = startX + dx * ease;
+          const curY = startY + dy * ease;
+
+          wrap.style.transform = `translate3d(${curX - 55}px, ${curY - 24}px, 0) rotate(${angleDeg}deg)`;
+
+          if (now - lastSmoke >= 30 && t < 0.97) {
+            lastSmoke = now;
+            const tailX = curX - Math.cos(angleRad) * 44;
+            const tailY = curY - Math.sin(angleRad) * 44;
+
+            const puff = document.createElement('div');
+            puff.className = 'fx-smoke-puff';
+            const size = 18 + Math.random() * 14;
+            puff.style.width = `${size}px`;
+            puff.style.height = `${size}px`;
+            puff.style.left = `${tailX}px`;
+            puff.style.top = `${tailY}px`;
+            overlay.appendChild(puff);
+            setTimeout(() => puff.remove(), 860);
+
+            const ember = document.createElement('div');
+            ember.className = 'fx-spark';
+            ember.style.width = '5px';
+            ember.style.height = '5px';
+            ember.style.background = Math.random() < 0.5 ? '#fde047' : '#f97316';
+            ember.style.left = `${tailX}px`;
+            ember.style.top = `${tailY}px`;
+            ember.style.setProperty('--dx', `${(Math.random() - 0.5) * 32}px`);
+            ember.style.setProperty('--dy', `${(Math.random() - 0.5) * 32}px`);
+            overlay.appendChild(ember);
+            setTimeout(() => ember.remove(), 500);
+          }
+
+          if (t < 1) {
+            requestAnimationFrame(animateMissile);
+          } else {
+            wrap.remove();
+            reticle.remove();
+            playExplosionSound(true);
+            triggerShake(true);
+
+            const fb = document.createElement('div');
+            fb.className = 'fx-fireball';
+            fb.style.left = `${targetX}px`;
+            fb.style.top = `${targetY}px`;
+            fb.style.width = '128px';
+            fb.style.height = '128px';
+            overlay.appendChild(fb);
+            setTimeout(() => fb.remove(), 710);
+
+            const w = document.createElement('div');
+            w.className = 'fx-shockwave';
+            w.style.left = `${targetX}px`;
+            w.style.top = `${targetY}px`;
+            w.style.borderColor = '#ffffff';
+            overlay.appendChild(w);
+            setTimeout(() => w.remove(), 660);
+
+            for (let s = 0; s < 6; s++) {
+              const sm = document.createElement('div');
+              sm.className = 'fx-dust-cloud';
+              const sz = 52 + Math.random() * 34;
+              sm.style.width = `${sz}px`;
+              sm.style.height = `${sz}px`;
+              sm.style.left = `${targetX}px`;
+              sm.style.top = `${targetY}px`;
+              sm.style.setProperty('--dx', `${(Math.random() - 0.5) * 125}px`);
+              sm.style.setProperty('--dy', `${-35 - Math.random() * 75}px`);
+              overlay.appendChild(sm);
+              setTimeout(() => sm.remove(), 1210);
+            }
+
+            for (let k = 0; k < 18; k++) {
+              const sp = document.createElement('div');
+              sp.className = 'fx-spark';
+              sp.style.left = `${targetX}px`;
+              sp.style.top = `${targetY}px`;
+              sp.style.background = k % 2 === 0 ? '#fef08a' : '#f97316';
+              const ang = (Math.PI * 2 * k) / 18 + (Math.random() - 0.5) * 0.25;
+              const dist = 58 + Math.random() * 98;
+              sp.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
+              sp.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
+              overlay.appendChild(sp);
+              setTimeout(() => sp.remove(), 760);
+            }
+          }
+        }
+        requestAnimationFrame(animateMissile);
+
+      } else if (type === 'storm') {
+        playWindStormSound();
+        const duration = 2600;
+        const startTime = performance.now();
+        const wrap = document.createElement('div');
+        wrap.className = 'fx-tornado-wrap';
+        wrap.innerHTML = `
+          <svg width="140" height="160" viewBox="0 0 140 160" xmlns="http://www.w3.org/2000/svg">
+            <g class="fx-swirl-ring">
+              <ellipse cx="70" cy="80" rx="56" ry="22" fill="none" stroke="rgba(186,230,253,0.9)" stroke-width="5" stroke-dasharray="48 18"/>
+              <ellipse cx="70" cy="80" rx="40" ry="15" fill="none" stroke="rgba(56,189,248,0.85)" stroke-width="4" stroke-dasharray="36 14"/>
+              <ellipse cx="70" cy="80" rx="22" ry="8" fill="none" stroke="rgba(224,242,254,0.95)" stroke-width="3" stroke-dasharray="22 10"/>
+            </g>
+            <path d="M22,26 Q70,42 118,26 Q98,64 78,108 Q70,136 62,108 Q42,64 22,26 Z" fill="rgba(56,189,248,0.28)" stroke="rgba(186,230,253,0.85)" stroke-width="2"/>
+            <path d="M34,42 Q70,56 106,42" fill="none" stroke="rgba(240,249,255,0.9)" stroke-width="3" stroke-linecap="round"/>
+            <path d="M46,66 Q70,76 94,66" fill="none" stroke="rgba(186,230,253,0.85)" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M56,90 Q70,98 84,90" fill="none" stroke="rgba(224,242,254,0.85)" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        `;
+        overlay.appendChild(wrap);
+
+        const initRadius = 155;
+        let lastDust = 0;
+
+        function animateStorm(now) {
+          const t = Math.min(1, (now - startTime) / duration);
+          const scale = 0.2 + 1.25 * Math.pow(t, 0.85); // Slow growth 0.2 -> 1.45
+          const radius = initRadius * (1 - t);
+          const spiralAngle = t * Math.PI * 3.4;
+          const swayX = Math.sin(t * Math.PI * 5) * 18 * (1 - t * 0.4);
+          const curX = targetX + Math.cos(spiralAngle) * radius + swayX;
+          const curY = targetY + Math.sin(spiralAngle) * (radius * 0.52);
+          const tilt = Math.sin(t * Math.PI * 6) * 10;
+          const opacity = t > 0.84 ? (1 - t) / 0.16 : Math.min(1, t * 4);
+
+          wrap.style.opacity = `${Math.max(0, opacity)}`;
+          wrap.style.transform = `translate3d(${curX - 70}px, ${curY - 100}px, 0) scale(${scale}) rotate(${tilt}deg)`;
+
+          if (now - lastDust >= 95 && t < 0.92) {
+            lastDust = now;
+            const d = document.createElement('div');
+            d.className = 'fx-dust-cloud';
+            const sz = 24 + Math.random() * 26;
+            d.style.width = `${sz}px`;
+            d.style.height = `${sz}px`;
+            d.style.left = `${curX}px`;
+            d.style.top = `${curY + 12}px`;
+            d.style.setProperty('--dx', `${(Math.random() - 0.5) * 90}px`);
+            d.style.setProperty('--dy', `${-20 - Math.random() * 45}px`);
+            overlay.appendChild(d);
+            setTimeout(() => d.remove(), 1100);
+          }
+
+          if (t < 1) {
+            requestAnimationFrame(animateStorm);
+          } else {
+            wrap.remove();
+            triggerShake(false);
+          }
+        }
+        requestAnimationFrame(animateStorm);
+
+      } else if (type === 'meteor') {
+        const count = 8;
+        for (let i = 0; i < count; i++) {
+          setTimeout(() => {
+            const landX = targetX + (Math.random() - 0.5) * 210;
+            const landY = targetY + (Math.random() - 0.5) * 140;
+            const startX = landX - 240 - Math.random() * 80;
+            const startY = landY - 320 - Math.random() * 80;
+            const dx = landX - startX;
+            const dy = landY - startY;
+            const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI);
+            const dur = 520 + Math.random() * 140;
+
+            const mWrap = document.createElement('div');
+            mWrap.className = 'fx-meteor-wrap';
+            mWrap.innerHTML = `
+              <svg width="160" height="28" viewBox="0 0 160 28" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="metTail${i}" x1="0%" y1="50%" x2="100%" y2="50%">
+                    <stop offset="0%" stop-color="#f97316" stop-opacity="0"/>
+                    <stop offset="55%" stop-color="#fb923c" stop-opacity="0.75"/>
+                    <stop offset="90%" stop-color="#fef08a" stop-opacity="0.98"/>
+                    <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
+                  </linearGradient>
+                </defs>
+                <polygon points="0,14 146,5 146,23" fill="url(#metTail${i})"/>
+                <circle cx="146" cy="14" r="9.5" fill="#fef08a"/>
+                <circle cx="146" cy="14" r="5.5" fill="#ffffff"/>
+              </svg>
+            `;
+            overlay.appendChild(mWrap);
+
+            const st = performance.now();
+            function animMeteor(now) {
+              const t = Math.min(1, (now - st) / dur);
+              const curX = startX + dx * t;
+              const curY = startY + dy * t;
+              mWrap.style.transform = `translate3d(${curX - 146}px, ${curY - 14}px, 0) rotate(${angleDeg}deg)`;
+              if (t < 1) {
+                requestAnimationFrame(animMeteor);
+              } else {
+                mWrap.remove();
+                playExplosionSound(i === 0 || i === count - 1);
+                triggerShake(i % 2 === 0);
+
+                const fl = document.createElement('div');
+                fl.className = 'fx-white-flash';
+                fl.style.left = `${landX}px`;
+                fl.style.top = `${landY}px`;
+                overlay.appendChild(fl);
+                setTimeout(() => fl.remove(), 440);
+
+                for (let c = 0; c < 3; c++) {
+                  const dc = document.createElement('div');
+                  dc.className = 'fx-dust-cloud';
+                  const sz = 44 + Math.random() * 28;
+                  dc.style.width = `${sz}px`;
+                  dc.style.height = `${sz}px`;
+                  dc.style.left = `${landX}px`;
+                  dc.style.top = `${landY}px`;
+                  dc.style.setProperty('--dx', `${(Math.random() - 0.5) * 95}px`);
+                  dc.style.setProperty('--dy', `${-22 - Math.random() * 55}px`);
+                  overlay.appendChild(dc);
+                  setTimeout(() => dc.remove(), 1200);
+                }
+              }
+            }
+            requestAnimationFrame(animMeteor);
+          }, i * 155);
+        }
+      }
+    }
+
+    // Timestamp-based decay calculation
+    function applyDecayToCountry(id, nowMs = Date.now()) {
+      const c = state.countries[id];
+      if (!c) return;
+      if (c.owner === 'neutral') {
+        c.lastUpdateTime = nowMs;
+        return;
+      }
+      const elapsedSec = Math.max(0, (nowMs - (c.lastUpdateTime || nowMs)) / 1000);
+      if (elapsedSec <= 0) return;
+
+      const decayAmount = c.maxHp * (elapsedSec / state.decayDurationSec);
+      c.hp = Math.max(0, c.hp - decayAmount);
+      c.lastUpdateTime = nowMs;
+
+      if (c.hp <= 0) {
+        c.owner = 'neutral';
+        c.ownerName = '中立自由';
+        c.ownerFlag = '🏳️';
+        c.hp = c.maxHp;
+        c.lockUntil = 0;
+      }
+    }
+
+    function applyDecayAll() {
+      const nowMs = Date.now();
+      Object.keys(state.countries).forEach(id => applyDecayToCountry(id, nowMs));
+    }
+
+    function isCountryLocked(c) {
+      return c && c.owner !== 'neutral' && c.lockUntil > Date.now();
+    }
+
+    function formatRemaining(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          hasChosenHome: state.hasChosenHome,
+          homeCountryId: state.homeCountryId,
+          decayDurationSec: state.decayDurationSec,
+          selectedId: state.selectedId,
+          mode: state.mode,
+          muted: state.muted,
+          countries: state.countries,
+          rescueStats: state.rescueStats,
+          empireBest: state.empireBest
+        }));
+      } catch (e) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (typeof data.hasChosenHome === 'boolean') state.hasChosenHome = data.hasChosenHome;
+        if (data.homeCountryId) state.homeCountryId = data.homeCountryId;
+        if (data.decayDurationSec) state.decayDurationSec = data.decayDurationSec;
+        if (data.selectedId) state.selectedId = data.selectedId;
+        if (data.mode) state.mode = data.mode;
+        if (typeof data.muted === 'boolean') state.muted = data.muted;
+        if (data.countries) state.countries = data.countries;
+        if (data.rescueStats) state.rescueStats = data.rescueStats;
+        if (data.empireBest) state.empireBest = data.empireBest;
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // Polygon styling based on owner, progress, and danger status
+    function getPolygonStyle(id) {
+      const c = state.countries[id];
+      const isSelected = id === state.selectedId;
+      if (!c) {
+        return { color: '#475569', weight: 0.7, fillColor: '#334155', fillOpacity: 0.3 };
+      }
+      const ratio = c.hp / c.maxHp;
+      const isDanger = c.owner !== 'neutral' && ratio < 0.25;
+
+      let fillColor = '#475569';
+      let fillOpacity = 0.28;
+      let strokeColor = isSelected ? '#fde047' : '#64748b';
+
+      if (c.owner === 'me') {
+        fillColor = isDanger ? '#f59e0b' : '#0ea5e9';
+        fillOpacity = isDanger ? 0.52 : 0.38 + ratio * 0.28;
+        strokeColor = isSelected ? '#ffffff' : (isDanger ? '#fde047' : '#38bdf8');
+      } else if (c.owner !== 'neutral') {
+        fillColor = isDanger ? '#fb923c' : '#f43f5e';
+        fillOpacity = isDanger ? 0.52 : 0.35 + ratio * 0.26;
+        strokeColor = isSelected ? '#ffffff' : (isDanger ? '#fde047' : '#fb7185');
+      } else if (ratio < 1) {
+        // Under attack: visibly shift toward orange/sky
+        const dmgProgress = 1 - ratio;
+        fillColor = dmgProgress > 0.5 ? '#38bdf8' : '#60a5fa';
+        fillOpacity = 0.28 + dmgProgress * 0.38;
+        strokeColor = isSelected ? '#fde047' : '#7dd3fc';
+      }
+
+      return {
+        color: strokeColor,
+        weight: isSelected ? 2.6 : 0.85,
+        fillColor,
+        fillOpacity
+      };
+    }
+
+    function updatePolygonStyles() {
+      if (!geoJsonLayer) return;
+      geoJsonLayer.eachLayer(layer => {
+        if (layer.feature && layer.feature.id !== undefined) {
+          layer.setStyle(getPolygonStyle(String(layer.feature.id)));
+        }
+      });
+    }
+
+    function renderFlagHtml(flagEmoji, cssClass = '') {
+      if (!flagEmoji) return '';
+      const chars = Array.from(flagEmoji);
+      if (chars.length === 2) {
+        const c1 = chars[0].codePointAt(0);
+        const c2 = chars[1].codePointAt(0);
+        if (c1 >= 0x1F1E6 && c1 <= 0x1F1FF && c2 >= 0x1F1E6 && c2 <= 0x1F1FF) {
+          const iso2 = String.fromCharCode(c1 - 0x1F1E6 + 97, c2 - 0x1F1E6 + 97);
+          return `<img src="https://flagcdn.com/w80/${iso2}.png" alt="${iso2}" class="${cssClass}" onerror="this.replaceWith(document.createTextNode('${flagEmoji}'))" />`;
+        }
+      }
+      return `<span>${flagEmoji}</span>`;
+    }
+
+    // Zoom-level adaptive labels + large waving flag for occupied territories
+    function updateMapLabels() {
+      if (!map) return;
+      const zoom = map.getZoom();
+      Object.keys(COUNTRY_MAP).forEach(id => {
+        const def = COUNTRY_MAP[id];
+        const c = state.countries[id];
+        const marker = labelMarkers[id];
+        if (!marker || !c) return;
+
+        const isOccupied = c.owner !== 'neutral';
+        const isDanger = isOccupied && (c.hp / c.maxHp) < 0.25;
+        const shouldShow =
+          isOccupied ||
+          id === state.selectedId ||
+          isDanger ||
+          (zoom >= 3 && def.tier >= 5) ||
+          (zoom >= 4 && def.tier >= 4) ||
+          (zoom >= 5 && def.tier >= 3) ||
+          zoom >= 6;
+
+        if (shouldShow) {
+          if (!map.hasLayer(marker)) marker.addTo(map);
+          if (isOccupied) {
+            const clothClass = `flag-cloth ${c.owner === 'me' ? '' : 'owner-ai'} ${isDanger ? 'sos-flag' : ''}`;
+            const tagText = isDanger ? `🆘 ${def.name}` : def.name;
+            const pillClass = `country-label-pill ${isDanger ? 'sos-badge' : (c.owner === 'me' ? 'owner-me' : 'owner-ai')}`;
+            marker.setIcon(L.divIcon({
+              className: 'country-label-marker',
+              html: `
+                <div class="flag-pin-wrap">
+                  <div class="flag-pole-row">
+                    <div class="flag-pole"></div>
+                    <div class="${clothClass}">${renderFlagHtml(c.ownerFlag)}</div>
+                  </div>
+                  <div class="flag-base"></div>
+                  <span class="${pillClass}" style="margin-top:2px;">${tagText}</span>
+                </div>
+              `,
+              iconSize: [0, 0]
+            }));
+          } else {
+            marker.setIcon(L.divIcon({
+              className: 'country-label-marker',
+              html: `<span class="country-label-pill">${renderFlagHtml(def.flag, 'w-4 h-3 rounded-[1px] inline-block')} ${def.name}</span>`,
+              iconSize: [0, 0]
+            }));
+          }
+        } else {
+          if (map.hasLayer(marker)) map.removeLayer(marker);
+        }
+      });
+    }
+
+    function selectCountry(id, shouldFly = true) {
+      if (!COUNTRY_MAP[id]) return;
+      state.selectedId = id;
+      updatePolygonStyles();
+      updateSelectedCard();
+      updateMapLabels();
+      if (shouldFly && map) {
+        const def = COUNTRY_MAP[id];
+        const targetZoom = def.tier <= 2 ? 5 : (def.tier === 3 ? 4 : 3);
+        map.flyTo(def.center, Math.max(map.getZoom(), targetZoom), { duration: 0.7 });
+      }
+      saveState();
+    }
+
+    function getHomeMeta() {
+      const def = COUNTRY_MAP[state.homeCountryId];
+      return def ? { name: def.name, flag: def.flag } : { name: '台灣', flag: '🇹🇼' };
+    }
+
+    function handleActionClick() {
+      const id = state.selectedId;
+      const def = COUNTRY_MAP[id];
+      const c = state.countries[id];
+      if (!def || !c) return;
+
+      const nowMs = Date.now();
+      applyDecayToCountry(id, nowMs);
+
+      // Anti-cheat 8 CPS cap
+      clickTimestamps = clickTimestamps.filter(ts => nowMs - ts < 1000);
+      if (clickTimestamps.length >= CPS_CAP) {
+        updateCpsUI();
+        return;
+      }
+      clickTimestamps.push(nowMs);
+      const currentCps = clickTimestamps.length;
+
+      const pt = getScreenPointForCountry(id);
+
+      if (state.mode === 'rescue') {
+        playClickSound(true);
+        const heal = 1.5;
+        c.hp = Math.min(c.maxHp, c.hp + heal);
+        c.lastUpdateTime = nowMs;
+
+        const home = getHomeMeta();
+        if (!state.rescueStats.player) {
+          state.rescueStats.player = { name: `${home.name} 正義救援隊`, flag: home.flag, amount: 0 };
+        }
+        state.rescueStats.player.name = `${home.name} 正義救援隊`;
+        state.rescueStats.player.flag = home.flag;
+        state.rescueStats.player.amount += heal;
+
+        spawnFloatText(pt.x, pt.y, `+${heal} ❤️`, '#f472b6');
+        queueCountrySync(id, c);
+        queueRescueSync(state.homeCountryId, `${home.name} 正義救援隊`, home.flag, heal);
+      } else {
+        // Attack mode
+        if (isCountryLocked(c) && c.owner !== 'me') {
+          spawnFloatText(pt.x, pt.y, '🔒 封鎖保護中', '#fbbf24');
+          updateSelectedCard();
+          return;
+        }
+        playClickSound(false);
+        c.hp = Math.max(0, c.hp - 1);
+        c.lastUpdateTime = nowMs;
+        spawnFloatText(pt.x, pt.y, '-1', '#fca5a5');
+
+        // Special Attack charge logic: requires >= 5.5 CPS and not on 6s cooldown
+        if (nowMs >= specialCooldownUntil && currentCps >= CPS_MIN_CHARGE) {
+          chargeCount = Math.min(CHARGE_MAX, chargeCount + 1);
+          if (chargeCount >= CHARGE_MAX) {
+            triggerRandomSpecialAttack(id, pt.x, pt.y);
+          }
+        }
+
+        // Check capture
+        if (c.hp <= 0) {
+          const home = getHomeMeta();
+          c.owner = state.homeCountryId;
+          c.ownerName = `${home.name} 帝國`;
+          c.ownerFlag = home.flag;
+          c.hp = c.maxHp;
+          c.lockUntil = nowMs + state.decayDurationSec * 1000;
+          c.lastUpdateTime = nowMs;
+
+          showCaptureBanner(home.flag, `成功佔領 ${def.name}！`, `已鎖定 ${state.decayDurationSec === 86400 ? '24 小時' : '60 秒'} · 正在播放國歌旋律`);
+          playAnthemMelody(home.flag, home.name);
+        }
+        queueCountrySync(id, c);
+      }
+
+      updatePolygonStyles();
+      updateSelectedCard();
+      updateMapLabels();
+      updateCpsUI();
+      updateGlobalStats();
+      renderLeaderboards();
+      saveState();
+    }
+
+    function triggerRandomSpecialAttack(countryId, x, y) {
+      const c = state.countries[countryId];
+      const def = COUNTRY_MAP[countryId];
+      if (!c || !def) return;
+
+      chargeCount = 0;
+      specialCooldownUntil = Date.now() + SPECIAL_COOLDOWN_MS;
+
+      const r = Math.random();
+      let type = 'missile';
+      let extraDmg = 15 + Math.round(c.maxHp * 0.005);
+      let label = '🚀 飛彈';
+      let color = '#fb923c';
+
+      if (r < 0.40) {
+        type = 'missile';
+        extraDmg = 15 + Math.round(c.maxHp * 0.005);
+        label = '🚀 飛彈攻擊';
+        color = '#fb923c';
+      } else if (r < 0.75) {
+        type = 'storm';
+        extraDmg = 35 + Math.round(c.maxHp * 0.01);
+        label = '🌪️ 暴風攻擊';
+        color = '#38bdf8';
+      } else {
+        type = 'meteor';
+        extraDmg = 80 + Math.round(c.maxHp * 0.02);
+        label = '🌠 流星雨';
+        color = '#fde047';
+      }
+
+      spawnSpecialEffect(type, x, y);
+      spawnFloatText(x, y - 26, `${label} -${extraDmg}`, color);
+
+      if (!isCountryLocked(c)) {
+        c.hp = Math.max(0, c.hp - extraDmg);
+        c.lastUpdateTime = Date.now();
+        if (c.hp <= 0) {
+          const home = getHomeMeta();
+          c.owner = state.homeCountryId;
+          c.ownerName = `${home.name} 帝國`;
+          c.ownerFlag = home.flag;
+          c.hp = c.maxHp;
+          c.lockUntil = Date.now() + state.decayDurationSec * 1000;
+          showCaptureBanner(home.flag, `${label} 奪下 ${def.name}！`, `已鎖定 ${state.decayDurationSec === 86400 ? '24 小時' : '60 秒'} · 正在播放國歌旋律`);
+          playAnthemMelody(home.flag, home.name);
+        }
+        queueCountrySync(countryId, c);
+      }
+      updateSelectedCard();
+      updatePolygonStyles();
+    }
+
+    function updateCpsUI() {
+      const nowMs = Date.now();
+      clickTimestamps = clickTimestamps.filter(ts => nowMs - ts < 1000);
+      const cps = clickTimestamps.length;
+      document.getElementById('cpsBadge').textContent = `${cps.toFixed(1)} CPS (上限 8)`;
+
+      const fill = document.getElementById('chargeBarFill');
+      const label = document.getElementById('specialStatusLabel');
+      const countText = document.getElementById('chargeCountText');
+
+      if (nowMs < specialCooldownUntil) {
+        const leftMs = specialCooldownUntil - nowMs;
+        const pct = Math.max(0, Math.min(100, (leftMs / SPECIAL_COOLDOWN_MS) * 100));
+        fill.style.width = `${pct}%`;
+        fill.className = 'h-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-75';
+        label.textContent = `⏳ 特殊攻擊冷卻中 (${(leftMs / 1000).toFixed(1)}s)`;
+        label.className = 'text-sky-300';
+        countText.textContent = '冷卻中…';
+      } else {
+        const pct = Math.min(100, (chargeCount / CHARGE_MAX) * 100);
+        fill.style.width = `${pct}%`;
+        fill.className = 'h-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 transition-all duration-75';
+        label.textContent = '⚡ 特殊攻擊蓄氣 (需 ≥5.5 CPS)';
+        label.className = 'text-amber-300';
+        countText.textContent = `${chargeCount} / ${CHARGE_MAX} 下`;
+      }
+    }
+
+    function updateSelectedCard() {
+      const id = state.selectedId;
+      const def = COUNTRY_MAP[id];
+      const c = state.countries[id];
+      if (!def || !c) return;
+
+      document.getElementById('selFlag').textContent = def.flag;
+      document.getElementById('selName').textContent = def.name;
+      document.getElementById('selTierBadge').textContent = TIER_CONFIG[def.tier].label;
+
+      const ownerEl = document.getElementById('selOwnerText');
+      if (c.owner === 'neutral') {
+        ownerEl.textContent = '狀態：中立自由（可攻佔）';
+        ownerEl.className = 'text-xs text-slate-300 mt-0.5';
+      } else if (c.owner === 'me') {
+        ownerEl.textContent = `佔領者：${c.ownerFlag} ${c.ownerName}（我方領土）`;
+        ownerEl.className = 'text-xs text-sky-300 font-bold mt-0.5';
+      } else {
+        ownerEl.textContent = `佔領者：${c.ownerFlag} ${c.ownerName}`;
+        ownerEl.className = 'text-xs text-rose-300 font-bold mt-0.5';
+      }
+
+      const lockBadge = document.getElementById('selLockBadge');
+      if (isCountryLocked(c)) {
+        lockBadge.classList.remove('hidden');
+        lockBadge.textContent = `🔒 ${formatRemaining(c.lockUntil - Date.now())}`;
+      } else {
+        lockBadge.classList.add('hidden');
+      }
+
+      const hpPct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
+      document.getElementById('selHpNumbers').textContent = `${Math.ceil(c.hp).toLocaleString()} / ${c.maxHp.toLocaleString()} (${hpPct.toFixed(1)}%)`;
+      const fill = document.getElementById('selHpFill');
+      fill.style.width = `${hpPct}%`;
+      if (c.owner !== 'neutral' && hpPct < 25) {
+        fill.className = 'h-full bg-gradient-to-r from-red-600 to-amber-400 transition-all duration-100 animate-pulse';
+      } else if (c.owner === 'me') {
+        fill.className = 'h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-100';
+      } else if (c.owner !== 'neutral') {
+        fill.className = 'h-full bg-gradient-to-r from-rose-600 to-orange-400 transition-all duration-100';
+      } else {
+        fill.className = 'h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-100';
+      }
+
+      const mainBtn = document.getElementById('mainActionBtn');
+      const mainIcon = document.getElementById('mainActionIcon');
+      const mainText = document.getElementById('mainActionText');
+      if (state.mode === 'rescue') {
+        mainBtn.className = 'action-btn-rescue w-full mt-2.5 py-3.5 rounded-2xl text-white font-black text-base tracking-wide transition flex items-center justify-center gap-2 cursor-pointer';
+        mainIcon.textContent = '❤️';
+        mainText.textContent = `愛心救援 ${def.name} (+1.5 HP)`;
+      } else {
+        mainBtn.className = 'action-btn-attack w-full mt-2.5 py-3.5 rounded-2xl text-white font-black text-base tracking-wide transition flex items-center justify-center gap-2 cursor-pointer';
+        mainIcon.textContent = '⚔️';
+        mainText.textContent = isCountryLocked(c) && c.owner !== 'me' ? '封鎖保護中（請改救他國或另開戰場）' : `點擊攻擊 ${def.name} (-1 HP)`;
+      }
+    }
+
+    function updateGlobalStats() {
+      const ids = Object.keys(state.countries);
+      let mine = 0, ai = 0, neutral = 0, danger = 0;
+      ids.forEach(id => {
+        const c = state.countries[id];
+        if (c.owner === 'me') mine++;
+        else if (c.owner !== 'neutral') ai++;
+        else neutral++;
+        if (c.owner !== 'neutral' && (c.hp / c.maxHp) < 0.25) danger++;
+      });
+      document.getElementById('globalStatsText').textContent = `共 ${ids.length} 國 · 我方 ${mine} · 敵方 ${ai} · 瀕危 ${danger}`;
+    }
+
+    function renderCountryList() {
+      const listEl = document.getElementById('countryList');
+      const q = state.search.trim().toLowerCase();
+      const filter = state.filter;
+
+      const items = Object.values(COUNTRY_MAP).filter(def => {
+        const c = state.countries[def.id];
+        if (!c) return false;
+        if (q && !def.name.toLowerCase().includes(q)) return false;
+        if (filter === 'neutral' && c.owner !== 'neutral') return false;
+        if (filter === 'mine' && c.owner !== 'me') return false;
+        if (filter === 'enemy' && (c.owner === 'neutral' || c.owner === 'me')) return false;
+        if (filter === 'danger' && !(c.owner !== 'neutral' && (c.hp / c.maxHp) < 0.25)) return false;
+        return true;
+      }).sort((a, b) => {
+        if (a.id === state.selectedId) return -1;
+        if (b.id === state.selectedId) return 1;
+        return b.tier - a.tier || a.name.localeCompare(b.name, 'zh-Hant');
+      });
+
+      document.getElementById('filteredCountText').textContent = `${items.length} 國`;
+      listEl.innerHTML = '';
+
+      items.slice(0, 80).forEach(def => {
+        const c = state.countries[def.id];
+        const ratio = Math.round((c.hp / c.maxHp) * 100);
+        const isSel = def.id === state.selectedId;
+        const isDanger = c.owner !== 'neutral' && ratio < 25;
+
+        const row = document.createElement('button');
+        row.className = `w-full px-2.5 py-1.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
+          isSel
+            ? 'bg-sky-600/30 border-sky-400 text-white'
+            : 'bg-slate-900/75 border-slate-700/70 hover:bg-slate-700/70 text-slate-200'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-base">${def.flag}</span>
+            <span class="text-xs font-bold truncate">${def.name}</span>
+            ${isDanger ? '<span class="text-[9px] px-1 rounded bg-amber-500 text-slate-950 font-black animate-pulse">SOS</span>' : ''}
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0 text-[10px] font-bold">
+            <span class="${c.owner === 'me' ? 'text-sky-300' : (c.owner !== 'neutral' ? 'text-rose-300' : 'text-slate-400')}">${ratio}%</span>
+          </div>
+        `;
+        row.addEventListener('click', () => selectCountry(def.id, true));
+        listEl.appendChild(row);
+      });
+    }
+
+    function renderLeaderboards() {
+      const container = document.getElementById('leaderboardList');
+      container.innerHTML = '';
+
+      if (state.lbTab === 'empire') {
+        const counts = {};
+        Object.values(state.countries).forEach(c => {
+          if (c.owner && c.owner !== 'neutral') {
+            if (!counts[c.owner]) {
+              counts[c.owner] = { name: c.ownerName || c.owner, flag: c.ownerFlag || '🏳️', count: 0 };
+            }
+            counts[c.owner].count++;
+          }
+        });
+        const sorted = Object.values(counts).sort((a, b) => b.count - a.count);
+        if (sorted.length === 0) {
+          container.innerHTML = '<div class="text-center text-slate-400 py-4 text-xs">目前全球皆為中立國，快去插下第一面旗幟！</div>';
+        } else {
+          sorted.slice(0, 10).forEach((entry, idx) => {
+            const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+            const el = document.createElement('div');
+            el.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/70 rounded-xl px-2.5 py-1.5';
+            el.innerHTML = `
+              <span class="flex items-center gap-2 font-bold text-slate-200 truncate">
+                <span>${medal}</span><span>${entry.flag}</span><span class="truncate">${entry.name}</span>
+              </span>
+              <span class="text-amber-300 font-black tabular-nums">${entry.count} 國</span>
+            `;
+            container.appendChild(el);
+          });
+        }
+      } else {
+        const sorted = Object.values(state.rescueStats).sort((a, b) => b.amount - a.amount);
+        sorted.slice(0, 6).forEach((entry, idx) => {
+          const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+          const el = document.createElement('div');
+          el.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/70 rounded-xl px-2.5 py-1.5';
+          el.innerHTML = `
+            <span class="flex items-center gap-2 font-bold text-slate-200 truncate">
+              <span>${medal}</span><span>${entry.flag}</span><span class="truncate">${entry.name}</span>
+            </span>
+            <span class="text-pink-300 font-black tabular-nums">${Math.round(entry.amount).toLocaleString()} HP</span>
+          `;
+          container.appendChild(el);
+        });
+      }
+    }
+
+    // Lightweight AI activity so the world stays alive
+    function runAiTick() {
+      const ids = Object.keys(state.countries);
+      if (ids.length === 0) return;
+
+      const randomId = ids[Math.floor(Math.random() * ids.length)];
+      const c = state.countries[randomId];
+      if (!c) return;
+
+      const faction = AI_FACTIONS[Math.floor(Math.random() * AI_FACTIONS.length)];
+      if (c.owner === 'neutral' && Math.random() < 0.35) {
+        c.hp = Math.max(0, c.hp - Math.round(c.maxHp * 0.14));
+        c.lastUpdateTime = Date.now();
+        if (c.hp <= 0) {
+          c.owner = faction.id;
+          c.ownerName = faction.name;
+          c.ownerFlag = faction.flag;
+          c.hp = c.maxHp;
+          c.lockUntil = Date.now() + state.decayDurationSec * 1000;
+        }
+      } else if (c.owner !== 'neutral' && c.owner !== 'me' && Math.random() < 0.25) {
+        // AI occasionally rescues its own or allied territory
+        const heal = Math.round(c.maxHp * 0.05);
+        c.hp = Math.min(c.maxHp, c.hp + heal);
+        if (!state.rescueStats[faction.id]) {
+          state.rescueStats[faction.id] = { name: faction.name, flag: faction.flag, amount: 0 };
+        }
+        state.rescueStats[faction.id].amount += heal;
+      }
+
+      updatePolygonStyles();
+      updateSelectedCard();
+      updateGlobalStats();
+      renderLeaderboards();
+    }
+
+    async function initMapAndData() {
+      const loadingBar = document.getElementById('loadingBar');
+      const loadingSub = document.getElementById('loadingSubtext');
+
+      map = L.map('map', {
+        center: [23.5, 121],
+        zoom: 3,
+        minZoom: 2,
+        maxZoom: 8,
+        worldCopyJump: true
+      });
+
+      const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri World Imagery'
+      });
+      const esriLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}');
+      L.layerGroup([esriSat, esriLabels]).addTo(map);
+
+      map.on('zoomend moveend', updateMapLabels);
+
+      loadingBar.style.width = '60%';
+      loadingSub.textContent = '正在下載全球真實國界拓撲資料 (world-atlas 110m)…';
+
+      const hadSave = loadState();
+
+      try {
+        const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+        const topo = await res.json();
+        const geo = topojson.feature(topo, topo.objects.countries);
+
+        // Exclude Antarctica (010)
+        geo.features = geo.features.filter(f => String(f.id) !== '010');
+
+        geoJsonLayer = L.geoJSON(geo, {
+          style: feature => getPolygonStyle(String(feature.id)),
+          onEachFeature: (feature, layer) => {
+            const id = String(feature.id).padStart(3, '0');
+            const rawId = String(feature.id);
+            const meta = COUNTRY_META[id] || COUNTRY_META[rawId] || {
+              zh: (feature.properties && feature.properties.name) ? feature.properties.name : `國家 ${rawId}`,
+              flag: '🏳️',
+              tier: 2
+            };
+            const maxHp = TIER_CONFIG[meta.tier].hp;
+            let center;
+            try {
+              center = layer.getBounds().getCenter();
+            } catch (e) {
+              center = L.latLng(20, 0);
+            }
+
+            COUNTRY_MAP[rawId] = { id: rawId, name: meta.zh, flag: meta.flag, tier: meta.tier, maxHp, center, layer };
+
+            if (!state.countries[rawId]) {
+              state.countries[rawId] = {
+                owner: 'neutral',
+                ownerName: '中立自由',
+                ownerFlag: '🏳️',
+                hp: maxHp,
+                maxHp,
+                lockUntil: 0,
+                lastUpdateTime: Date.now()
+              };
+            }
+
+            const marker = L.marker(center, {
+              icon: L.divIcon({
+                className: 'country-label-marker',
+                html: `<span class="country-label-pill">${meta.flag} ${meta.zh}</span>`,
+                iconSize: [0, 0]
+              }),
+              interactive: false
+            });
+            labelMarkers[rawId] = marker;
+
+            layer.on('click', () => {
+              selectCountry(rawId, false);
+              handleActionClick();
+            });
+            layer.on('mouseover', () => {
+              if (rawId !== state.selectedId) {
+                layer.setStyle({ weight: 2, color: '#fde047' });
+              }
+            });
+            layer.on('mouseout', () => {
+              layer.setStyle(getPolygonStyle(rawId));
+            });
+          }
+        }).addTo(map);
+
+        // Populate home country selector (both top bar & start modal)
+        const homeSelect = document.getElementById('homeCountrySelect');
+        const startSelect = document.getElementById('startCountrySelect');
+        homeSelect.innerHTML = '';
+        if (startSelect) startSelect.innerHTML = '';
+        Object.values(COUNTRY_MAP)
+          .sort((a, b) => (a.id === '158' ? -1 : b.id === '158' ? 1 : a.name.localeCompare(b.name, 'zh-Hant')))
+          .forEach(def => {
+            const opt = document.createElement('option');
+            opt.value = def.id;
+            opt.textContent = `${def.flag} ${def.name}`;
+            if (def.id === state.homeCountryId) opt.selected = true;
+            homeSelect.appendChild(opt);
+
+            if (startSelect) {
+              const sOpt = document.createElement('option');
+              sOpt.value = def.id;
+              sOpt.textContent = `${def.flag} ${def.name}`;
+              if (def.id === state.homeCountryId) sOpt.selected = true;
+              startSelect.appendChild(sOpt);
+            }
+          });
+
+        // Quick-pick buttons in start modal
+        const quickBox = document.getElementById('startQuickPicks');
+        if (quickBox) {
+          quickBox.innerHTML = '';
+          ['158', '392', '410', '840', '250', '826', '076'].forEach(qid => {
+            const def = COUNTRY_MAP[qid];
+            if (!def) return;
+            const qb = document.createElement('button');
+            qb.type = 'button';
+            qb.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/40 border border-slate-600 hover:border-sky-400 text-xs font-bold text-slate-100 transition cursor-pointer';
+            qb.textContent = `${def.flag} ${def.name}`;
+            qb.addEventListener('click', () => {
+              if (startSelect) startSelect.value = qid;
+            });
+            quickBox.appendChild(qb);
+          });
+        }
+
+        if (!COUNTRY_MAP[state.selectedId]) {
+          state.selectedId = COUNTRY_MAP['158'] ? '158' : Object.keys(COUNTRY_MAP)[0];
+        }
+
+        applyDecayAll();
+        updateModeButtonsUI();
+        updateDecayModeUI();
+        updateMuteUI();
+        updatePolygonStyles();
+        updateSelectedCard();
+        updateMapLabels();
+        updateGlobalStats();
+        renderCountryList();
+        renderLeaderboards();
+
+        loadingBar.style.width = '100%';
+        setTimeout(() => {
+          document.getElementById('loadingOverlay').classList.add('hidden');
+          if (!state.hasChosenHome) {
+            document.getElementById('startModal').classList.remove('hidden');
+          } else if (COUNTRY_MAP[state.selectedId]) {
+            map.flyTo(COUNTRY_MAP[state.selectedId].center, 3, { duration: 0.8 });
+          }
+        }, 350);
+      } catch (err) {
+        loadingSub.textContent = '圖資載入失敗，請檢查網路連線並重新整理頁面。';
+        console.error(err);
+      }
+    }
+
+    function updateModeButtonsUI() {
+      const atkBtn = document.getElementById('modeAttackBtn');
+      const resBtn = document.getElementById('modeRescueBtn');
+      if (state.mode === 'attack') {
+        atkBtn.className = 'mode-btn-active-attack px-3 py-2 rounded-xl border text-xs font-extrabold text-white transition flex items-center justify-center gap-1.5';
+        resBtn.className = 'bg-slate-900/80 hover:bg-slate-700/80 px-3 py-2 rounded-xl border border-slate-700 text-xs font-extrabold text-slate-200 transition flex items-center justify-center gap-1.5';
+      } else {
+        atkBtn.className = 'bg-slate-900/80 hover:bg-slate-700/80 px-3 py-2 rounded-xl border border-slate-700 text-xs font-extrabold text-slate-200 transition flex items-center justify-center gap-1.5';
+        resBtn.className = 'mode-btn-active-rescue px-3 py-2 rounded-xl border text-xs font-extrabold text-white transition flex items-center justify-center gap-1.5';
+      }
+    }
+
+    function updateDecayModeUI() {
+      const label = document.getElementById('decayModeLabel');
+      const btn = document.getElementById('decayModeBtn');
+      if (state.decayDurationSec === 86400) {
+        label.textContent = '正式 24 小時';
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30';
+      } else {
+        label.textContent = '測試 60 秒';
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30';
+      }
+    }
+
+    function updateMuteUI() {
+      document.getElementById('muteIcon').textContent = state.muted ? '🔇' : '🔊';
+      document.getElementById('muteLabel').textContent = state.muted ? '靜音中' : '音效開';
+    }
+
+    // Bind UI Events
+    function bindEvents() {
+      document.getElementById('mainActionBtn').addEventListener('click', handleActionClick);
+
+      document.getElementById('modeAttackBtn').addEventListener('click', () => {
+        state.mode = 'attack';
+        updateModeButtonsUI();
+        updateSelectedCard();
+        saveState();
+      });
+      document.getElementById('modeRescueBtn').addEventListener('click', () => {
+        state.mode = 'rescue';
+        updateModeButtonsUI();
+        updateSelectedCard();
+        saveState();
+      });
+
+      document.getElementById('homeCountrySelect').addEventListener('change', e => {
+        state.homeCountryId = e.target.value;
+        const home = getHomeMeta();
+        Object.values(state.countries).forEach(c => {
+          if (c.owner === 'me') {
+            c.ownerName = `${home.name} 帝國`;
+            c.ownerFlag = home.flag;
+          }
+        });
+        updateMapLabels();
+        updateSelectedCard();
+        renderLeaderboards();
+        saveState();
+      });
+
+      document.getElementById('decayModeBtn').addEventListener('click', () => {
+        state.decayDurationSec = state.decayDurationSec === 86400 ? 60 : 86400;
+        const nowMs = Date.now();
+        Object.values(state.countries).forEach(c => {
+          if (c.owner !== 'neutral') {
+            c.lockUntil = nowMs + state.decayDurationSec * 1000;
+            c.lastUpdateTime = nowMs;
+          }
+        });
+        updateDecayModeUI();
+        updateSelectedCard();
+        saveState();
+      });
+
+      document.getElementById('muteBtn').addEventListener('click', () => {
+        state.muted = !state.muted;
+        updateMuteUI();
+        saveState();
+      });
+
+      // Preview Special Attack Buttons
+      document.getElementById('previewMissileBtn').addEventListener('click', () => {
+        const pt = getScreenPointForCountry(state.selectedId);
+        spawnSpecialEffect('missile', pt.x, pt.y);
+      });
+      document.getElementById('previewStormBtn').addEventListener('click', () => {
+        const pt = getScreenPointForCountry(state.selectedId);
+        spawnSpecialEffect('storm', pt.x, pt.y);
+      });
+      document.getElementById('previewMeteorBtn').addEventListener('click', () => {
+        const pt = getScreenPointForCountry(state.selectedId);
+        spawnSpecialEffect('meteor', pt.x, pt.y);
+      });
+
+      // Unified Panel Tabs (Countries / Empire Board / Rescue Board)
+      const tabCountries = document.getElementById('panelTabCountries');
+      const tabEmpire = document.getElementById('panelTabEmpire');
+      const tabRescue = document.getElementById('panelTabRescue');
+      const countryView = document.getElementById('countryPanelView');
+      const lbView = document.getElementById('leaderboardPanelView');
+
+      function setSidePanelTab(tab) {
+        const inactive = 'px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-slate-900/80 border border-slate-700 text-slate-300 hover:bg-slate-700 transition';
+        tabCountries.className = inactive;
+        tabEmpire.className = inactive;
+        tabRescue.className = inactive;
+
+        if (tab === 'countries') {
+          tabCountries.className = 'px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-sky-600/25 border border-sky-400/70 text-sky-200 transition';
+          countryView.classList.remove('hidden');
+          lbView.classList.add('hidden');
+          renderCountryList();
+        } else if (tab === 'empire') {
+          tabEmpire.className = 'px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-500/20 border border-amber-400/60 text-amber-200 transition';
+          countryView.classList.add('hidden');
+          lbView.classList.remove('hidden');
+          state.lbTab = 'empire';
+          renderLeaderboards();
+        } else {
+          tabRescue.className = 'px-2 py-1.5 rounded-xl text-[11px] font-extrabold bg-pink-500/20 border border-pink-400/60 text-pink-200 transition';
+          countryView.classList.add('hidden');
+          lbView.classList.remove('hidden');
+          state.lbTab = 'rescue';
+          renderLeaderboards();
+        }
+      }
+
+      tabCountries.addEventListener('click', () => setSidePanelTab('countries'));
+      tabEmpire.addEventListener('click', () => setSidePanelTab('empire'));
+      tabRescue.addEventListener('click', () => setSidePanelTab('rescue'));
+
+      // Search & Filter events
+      const searchInput = document.getElementById('searchInput');
+      if (searchInput) {
+        searchInput.addEventListener('input', e => {
+          state.search = e.target.value;
+          renderCountryList();
+        });
+      }
+
+      document.querySelectorAll('.filter-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.filter = btn.dataset.filter || 'all';
+          document.querySelectorAll('.filter-tab').forEach(b => {
+            b.className = 'filter-tab bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700 px-1 py-1 rounded-lg text-[10px] font-bold border transition';
+          });
+          btn.className = 'filter-tab bg-sky-600 text-white border-sky-400 px-1 py-1 rounded-lg text-[10px] font-bold border transition';
+          renderCountryList();
+        });
+      });
+
+      // Reset modal
+      document.getElementById('resetBtn').addEventListener('click', () => {
+        document.getElementById('resetModal').classList.remove('hidden');
+      });
+      document.getElementById('cancelResetBtn').addEventListener('click', () => {
+        document.getElementById('resetModal').classList.add('hidden');
+      });
+      document.getElementById('confirmResetBtn').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        window.location.reload();
+      });
+
+      // Start modal confirm button
+      const startGameBtn = document.getElementById('startGameBtn');
+      if (startGameBtn) {
+        startGameBtn.addEventListener('click', () => {
+          const chosenId = document.getElementById('startCountrySelect').value || '158';
+          state.homeCountryId = chosenId;
+          state.selectedId = chosenId;
+          state.hasChosenHome = true;
+
+          const homeSelect = document.getElementById('homeCountrySelect');
+          if (homeSelect) homeSelect.value = chosenId;
+
+          const home = getHomeMeta();
+          Object.values(state.countries).forEach(c => {
+            if (c.owner === 'me') {
+              c.ownerName = `${home.name} 帝國`;
+              c.ownerFlag = home.flag;
+            }
+          });
+
+          document.getElementById('startModal').classList.add('hidden');
+          selectCountry(chosenId, true);
+          renderLeaderboards();
+          saveState();
+        });
+      }
+    }
+
+    window.addEventListener('load', () => {
+      bindEvents();
+      initMapAndData();
+      initFirebase();
+
+      // Flush batched clicks to Firebase every 400ms (quota-friendly real-time sync)
+      setInterval(flushPendingFirebaseUpdates, 400);
+
+      // Continuous UI timers
+      setInterval(() => {
+        applyDecayAll();
+        updateSelectedCard();
+        updateCpsUI();
+        updateMapLabels();
+        updateGlobalStats();
+      }, 250);
+
+      setInterval(() => {
+        renderCountryList();
+        saveState();
+      }, 2000);
+    });
+  </script>
+</body>
+</html>
